@@ -1,0 +1,464 @@
+package com.omnikit.app.engines
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
+import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.util.Matrix
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+data class PdfSummary(
+    val pageCount: Int,
+    val title: String,
+    val author: String,
+    val isEncrypted: Boolean
+)
+
+data class LineItemData(
+    val description: String,
+    val qty: Double,
+    val unitPrice: Double
+)
+
+data class BusinessDocRequest(
+    val docType: String, // INVOICE, RECEIPT, BILL, EXPENSE REPORT, PACKING SLIP
+    val docNumber: String,
+    val date: String,
+    val fromName: String,
+    val toName: String,
+    val currency: String,
+    val taxPercent: Double,
+    val discountPercent: Double,
+    val brandColorHex: String,
+    val notes: String,
+    val hidePrices: Boolean = false,
+    val items: List<LineItemData>
+)
+
+data class ResumeRequest(
+    val fullName: String,
+    val roleTitle: String,
+    val contactLine: String,
+    val summary: String,
+    val experience: String,
+    val education: String,
+    val skills: String,
+    val accentHex: String = "#673AB7"
+)
+
+object PdfEngine {
+
+    fun inspectPdf(context: Context, uri: Uri): Result<PdfSummary> = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream).use { doc ->
+                val info = doc.documentInformation
+                PdfSummary(
+                    pageCount = doc.numberOfPages,
+                    title = info?.title ?: "",
+                    author = info?.author ?: "",
+                    isEncrypted = doc.isEncrypted
+                )
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
+    }
+
+    fun renderPageThumbnails(context: Context, uri: Uri, maxPages: Int = 12, thumbWidth: Int = 360): Result<List<Bitmap>> = runCatching {
+        val temp = File(context.cacheDir, "pdf_preview_${System.currentTimeMillis()}.pdf")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            temp.outputStream().use { input.copyTo(it) }
+        }
+        val out = mutableListOf<Bitmap>()
+        ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                val count = minOf(renderer.pageCount, maxPages)
+                for (i in 0 until count) {
+                    renderer.openPage(i).use { page ->
+                        val h = (thumbWidth.toFloat() / page.width * page.height).toInt().coerceAtLeast(100)
+                        val bmp = Bitmap.createBitmap(thumbWidth, h, Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        out += bmp
+                    }
+                }
+            }
+        }
+        temp.delete()
+        out
+    }
+
+    fun mergePdfs(context: Context, uris: List<Uri>): Result<ByteArray> = runCatching {
+        require(uris.size >= 2) { "Select at least 2 PDF files to merge" }
+        val merger = PDFMergerUtility()
+        val baos = ByteArrayOutputStream()
+        merger.destinationStream = baos
+        val streams = uris.mapNotNull { context.contentResolver.openInputStream(it) }
+        try {
+            streams.forEach { merger.addSource(it) }
+            merger.mergeDocuments(null)
+        } finally {
+            streams.forEach { runCatching { it.close() } }
+        }
+        baos.toByteArray()
+    }
+
+    fun extractOrDeletePages(context: Context, uri: Uri, rangeSpec: String, deleteMode: Boolean): Result<ByteArray> = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream).use { src ->
+                val total = src.numberOfPages
+                val selected = parsePageRange(rangeSpec, total)
+                val keepIndices = if (deleteMode) {
+                    (1..total).filter { it !in selected }
+                } else {
+                    selected.sorted()
+                }
+                require(keepIndices.isNotEmpty()) { "No pages remaining after operation" }
+                PDDocument().use { outDoc ->
+                    keepIndices.forEach { pageNum ->
+                        outDoc.importPage(src.getPage(pageNum - 1))
+                    }
+                    val baos = ByteArrayOutputStream()
+                    outDoc.save(baos)
+                    baos.toByteArray()
+                }
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
+    }
+
+    fun rotatePages(context: Context, uri: Uri, degrees: Int, rangeSpec: String = ""): Result<ByteArray> = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream).use { doc ->
+                val targets = if (rangeSpec.isBlank()) (1..doc.numberOfPages).toSet()
+                else parsePageRange(rangeSpec, doc.numberOfPages)
+                for (p in targets) {
+                    val page = doc.getPage(p - 1)
+                    page.rotation = (page.rotation + degrees) % 360
+                }
+                val baos = ByteArrayOutputStream()
+                doc.save(baos)
+                baos.toByteArray()
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
+    }
+
+    fun duplicatePages(context: Context, uri: Uri, rangeSpec: String): Result<ByteArray> = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream).use { src ->
+                val targets = parsePageRange(rangeSpec.ifBlank { "1" }, src.numberOfPages)
+                PDDocument().use { outDoc ->
+                    for (i in 1..src.numberOfPages) {
+                        outDoc.importPage(src.getPage(i - 1))
+                        if (i in targets) outDoc.importPage(src.getPage(i - 1))
+                    }
+                    val baos = ByteArrayOutputStream()
+                    outDoc.save(baos)
+                    baos.toByteArray()
+                }
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
+    }
+
+    fun compressPdf(context: Context, uri: Uri, jpegQuality: Float = 0.62f): Result<ByteArray> = runCatching {
+        val rendered = renderPageThumbnails(context, uri, maxPages = 40, thumbWidth = 1100).getOrThrow()
+        PDDocument().use { doc ->
+            rendered.forEach { bmp ->
+                val page = PDPage(PDRectangle(bmp.width.toFloat(), bmp.height.toFloat()))
+                doc.addPage(page)
+                val img = JPEGFactory.createFromImage(doc, bmp, jpegQuality.coerceIn(0.25f, 0.92f))
+                PDPageContentStream(doc, page).use { cs ->
+                    cs.drawImage(img, 0f, 0f, bmp.width.toFloat(), bmp.height.toFloat())
+                }
+            }
+            val baos = ByteArrayOutputStream()
+            doc.save(baos)
+            baos.toByteArray()
+        }
+    }
+
+    fun imagesToPdf(context: Context, uris: List<Uri>): Result<ByteArray> = runCatching {
+        require(uris.isNotEmpty()) { "Pick at least one image" }
+        PDDocument().use { doc ->
+            for (uri in uris) {
+                val bmp = ImageEngine.decodeSampledBitmap(context, uri, maxDim = 1800).getOrThrow()
+                val page = PDPage(PDRectangle(bmp.width.toFloat(), bmp.height.toFloat()))
+                doc.addPage(page)
+                val img = JPEGFactory.createFromImage(doc, bmp, 0.88f)
+                PDPageContentStream(doc, page).use { cs ->
+                    cs.drawImage(img, 0f, 0f, bmp.width.toFloat(), bmp.height.toFloat())
+                }
+            }
+            val baos = ByteArrayOutputStream()
+            doc.save(baos)
+            baos.toByteArray()
+        }
+    }
+
+    fun addWatermarkOrPageNumbers(
+        context: Context,
+        uri: Uri,
+        watermarkText: String = "",
+        addPageNumbers: Boolean = false
+    ): Result<ByteArray> = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream).use { doc ->
+                val total = doc.numberOfPages
+                for (i in 0 until total) {
+                    val page = doc.getPage(i)
+                    val box = page.mediaBox
+                    PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                        if (watermarkText.isNotBlank()) {
+                            cs.beginText()
+                            cs.setFont(PDType1Font.HELVETICA_BOLD, 44f)
+                            cs.setNonStrokingColor(180, 180, 180)
+                            cs.setTextMatrix(Matrix.getRotateInstance(Math.toRadians(35.0), box.width * 0.22f, box.height * 0.35f))
+                            cs.showText(watermarkText.take(40))
+                            cs.endText()
+                        }
+                        if (addPageNumbers) {
+                            cs.beginText()
+                            cs.setFont(PDType1Font.HELVETICA, 11f)
+                            cs.setNonStrokingColor(90, 90, 90)
+                            cs.newLineAtOffset(box.width / 2f - 28f, 22f)
+                            cs.showText("Page ${i + 1} / $total")
+                            cs.endText()
+                        }
+                    }
+                }
+                val baos = ByteArrayOutputStream()
+                doc.save(baos)
+                baos.toByteArray()
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
+    }
+
+    fun stampSignatureOnPdf(context: Context, uri: Uri, signatureBitmap: Bitmap, pageIndex: Int = 0): Result<ByteArray> = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream).use { doc ->
+                val idx = pageIndex.coerceIn(0, (doc.numberOfPages - 1).coerceAtLeast(0))
+                val page = doc.getPage(idx)
+                val box = page.mediaBox
+                val pdImg = LosslessFactory.createFromImage(doc, signatureBitmap)
+                val sigW = box.width * 0.32f
+                val sigH = sigW * (signatureBitmap.height.toFloat() / signatureBitmap.width.coerceAtLeast(1))
+                PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                    cs.drawImage(pdImg, box.width - sigW - 40f, 52f, sigW, sigH)
+                }
+                val baos = ByteArrayOutputStream()
+                doc.save(baos)
+                baos.toByteArray()
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
+    }
+
+    fun extractText(context: Context, uri: Uri): Result<String> = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream).use { doc ->
+                PDFTextStripper().getText(doc).trim()
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
+    }
+
+    fun protectPdf(context: Context, uri: Uri, password: String): Result<ByteArray> = runCatching {
+        require(password.isNotEmpty()) { "Enter a password to protect this PDF" }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream).use { doc ->
+                val ap = AccessPermission()
+                val spp = StandardProtectionPolicy(password, password, ap).apply {
+                    encryptionKeyLength = 128
+                }
+                doc.protect(spp)
+                val baos = ByteArrayOutputStream()
+                doc.save(baos)
+                baos.toByteArray()
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
+    }
+
+    fun unlockPdf(context: Context, uri: Uri, password: String): Result<ByteArray> = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream, password).use { doc ->
+                doc.isAllSecurityToBeRemoved = true
+                val baos = ByteArrayOutputStream()
+                doc.save(baos)
+                baos.toByteArray()
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
+    }
+
+    fun parsePageRange(spec: String, maxPage: Int): Set<Int> {
+        val out = linkedSetOf<Int>()
+        for (part in spec.split(",", " ").filter { it.isNotBlank() }) {
+            if ('-' in part) {
+                val a = part.substringBefore('-').toIntOrNull() ?: continue
+                val b = part.substringAfter('-').toIntOrNull() ?: continue
+                for (p in minOf(a, b)..maxOf(a, b)) {
+                    if (p in 1..maxPage) out += p
+                }
+            } else {
+                val p = part.toIntOrNull()
+                if (p != null && p in 1..maxPage) out += p
+            }
+        }
+        return out
+    }
+
+    // ==================== BUSINESS & CAREER PDF GENERATORS ====================
+    fun generateBusinessPdf(req: BusinessDocRequest): ByteArray {
+        val doc = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create() // A4 72dpi
+        val page = doc.startPage(pageInfo)
+        val c: Canvas = page.canvas
+
+        val accent = runCatching { Color.parseColor(req.brandColorHex) }.getOrDefault(Color.parseColor("#673AB7"))
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+        c.drawRoundRect(RectF(36f, 36f, 559f, 128f), 16f, 16f, headerPaint)
+
+        val whiteBold = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 24f; isFakeBoldText = true }
+        val whiteSmall = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(225, 255, 255, 255); textSize = 12f }
+        c.drawText(req.docType.uppercase(), 56f, 82f, whiteBold)
+        c.drawText("#${req.docNumber}   ·   Date: ${req.date}", 56f, 108f, whiteSmall)
+
+        val darkBold = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1D1827"); textSize = 13f; isFakeBoldText = true }
+        val darkBody = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#3B3447"); textSize = 12f }
+        val muted = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#6B6378"); textSize = 11f }
+
+        c.drawText("FROM", 40f, 164f, muted)
+        c.drawText(req.fromName, 40f, 182f, darkBold)
+        c.drawText("TO", 320f, 164f, muted)
+        c.drawText(req.toName, 320f, 182f, darkBold)
+
+        // Table Header
+        var y = 228f
+        val rowBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F3EFFA") }
+        c.drawRoundRect(RectF(36f, y - 18f, 559f, y + 10f), 8f, 8f, rowBg)
+        c.drawText("ITEM / DESCRIPTION", 46f, y, darkBold)
+        c.drawText("QTY", 350f, y, darkBold)
+        if (!req.hidePrices) {
+            c.drawText("RATE", 415f, y, darkBold)
+            c.drawText("AMOUNT", 492f, y, darkBold)
+        }
+        y += 30f
+
+        var subtotal = 0.0
+        val linePaint = Paint().apply { color = Color.parseColor("#E5DFF0"); strokeWidth = 1f }
+        for (item in req.items) {
+            val lineTotal = item.qty * item.unitPrice
+            subtotal += lineTotal
+            c.drawText(item.description.take(44), 46f, y, darkBody)
+            c.drawText("%.1f".format(item.qty).removeSuffix(".0"), 350f, y, darkBody)
+            if (!req.hidePrices) {
+                c.drawText("${req.currency}%.2f".format(item.unitPrice), 415f, y, darkBody)
+                c.drawText("${req.currency}%.2f".format(lineTotal), 492f, y, darkBold)
+            }
+            c.drawLine(36f, y + 10f, 559f, y + 10f, linePaint)
+            y += 28f
+        }
+
+        if (!req.hidePrices) {
+            val discountAmt = subtotal * (req.discountPercent / 100.0)
+            val taxable = subtotal - discountAmt
+            val taxAmt = taxable * (req.taxPercent / 100.0)
+            val grandTotal = taxable + taxAmt
+
+            y += 18f
+            c.drawText("Subtotal", 380f, y, muted)
+            c.drawText("${req.currency}%.2f".format(subtotal), 492f, y, darkBody)
+            if (discountAmt > 0) {
+                y += 20f
+                c.drawText("Discount (${req.discountPercent}%)", 380f, y, muted)
+                c.drawText("-${req.currency}%.2f".format(discountAmt), 492f, y, darkBody)
+            }
+            y += 20f
+            c.drawText("Tax (${req.taxPercent}%)", 380f, y, muted)
+            c.drawText("${req.currency}%.2f".format(taxAmt), 492f, y, darkBody)
+            y += 28f
+            c.drawRoundRect(RectF(368f, y - 20f, 559f, y + 12f), 10f, 10f, headerPaint)
+            val totalLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 14f; isFakeBoldText = true }
+            c.drawText("TOTAL", 382f, y, totalLabel)
+            c.drawText("${req.currency}%.2f".format(grandTotal), 468f, y, totalLabel)
+        }
+
+        if (req.notes.isNotBlank()) {
+            y += 54f
+            c.drawText("NOTES", 40f, y, muted)
+            req.notes.lines().take(5).forEachIndexed { i, line ->
+                c.drawText(line.take(80), 40f, y + 18f + i * 16f, darkBody)
+            }
+        }
+
+        c.drawText("Generated locally on-device with OmniKit", 40f, 810f, muted)
+        doc.finishPage(page)
+        val baos = ByteArrayOutputStream()
+        doc.writeTo(baos)
+        doc.close()
+        return baos.toByteArray()
+    }
+
+    fun generateResumePdf(req: ResumeRequest): ByteArray {
+        val doc = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        val page = doc.startPage(pageInfo)
+        val c = page.canvas
+
+        val accent = runCatching { Color.parseColor(req.accentHex) }.getOrDefault(Color.parseColor("#673AB7"))
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#181424"); textSize = 26f; isFakeBoldText = true }
+        val rolePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; textSize = 14f; isFakeBoldText = true }
+        val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#575066"); textSize = 10.5f }
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; textSize = 12.5f; isFakeBoldText = true }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2B2635"); textSize = 11f }
+        val rulePaint = Paint().apply { color = accent; strokeWidth = 1.5f }
+
+        var y = 62f
+        c.drawText(req.fullName, 44f, y, namePaint); y += 22f
+        c.drawText(req.roleTitle, 44f, y, rolePaint); y += 18f
+        c.drawText(req.contactLine, 44f, y, contactPaint); y += 14f
+        c.drawLine(44f, y, 551f, y, rulePaint); y += 26f
+
+        fun drawSection(title: String, content: String) {
+            if (content.isBlank() || y > 780f) return
+            c.drawText(title.uppercase(), 44f, y, sectionPaint); y += 18f
+            for (raw in content.lines()) {
+                val words = raw.split(" ")
+                var cur = ""
+                for (w in words) {
+                    val test = if (cur.isEmpty()) w else "$cur $w"
+                    if (bodyPaint.measureText(test) > 505f && cur.isNotEmpty()) {
+                        c.drawText(cur, 44f, y, bodyPaint); y += 15f; cur = w
+                    } else cur = test
+                }
+                if (cur.isNotEmpty() && y <= 800f) {
+                    c.drawText(cur, 44f, y, bodyPaint); y += 15f
+                }
+            }
+            y += 12f
+        }
+
+        drawSection("Professional Summary", req.summary)
+        drawSection("Experience", req.experience)
+        drawSection("Education", req.education)
+        drawSection("Skills", req.skills)
+
+        doc.finishPage(page)
+        val baos = ByteArrayOutputStream()
+        doc.writeTo(baos)
+        doc.close()
+        return baos.toByteArray()
+    }
+}

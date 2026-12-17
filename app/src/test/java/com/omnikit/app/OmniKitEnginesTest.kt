@@ -1,0 +1,263 @@
+package com.omnikit.app
+
+import com.omnikit.app.data.ToolCatalog
+import com.omnikit.app.engines.DataEngine
+import com.omnikit.app.engines.DesignEngine
+import com.omnikit.app.engines.DevEngine
+import com.omnikit.app.engines.DiffType
+import com.omnikit.app.engines.FileEngine
+import com.omnikit.app.engines.MediaEngine
+import com.omnikit.app.engines.PdfEngine
+import com.omnikit.app.engines.SecurityEngine
+import com.omnikit.app.engines.TextEngine
+import com.omnikit.app.engines.UtilityEngine
+import com.omnikit.app.model.ToolCategory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OmniKitEnginesTest {
+
+    @Test
+    fun catalogCoversAll13CategoriesAndUniqueIds() {
+        val ids = ToolCatalog.allTools.map { it.id }
+        assertEquals("Tool IDs must be unique", ids.size, ids.toSet().size)
+        for (cat in ToolCategory.entries) {
+            assertTrue("Category $cat must have tools", ToolCatalog.countByCategory(cat) > 0)
+        }
+        assertEquals(20, ToolCatalog.top20.size)
+        assertTrue(ToolCatalog.search("pdf merge").any { it.id == "merge_pdf" })
+        assertTrue(ToolCatalog.suggestForInput("image/png", "photo.png").second.any { it.id == "photo_editor" })
+        assertTrue(ToolCatalog.suggestForInput("text/plain", "clip.txt", "#673AB7").first.contains("Hex Color"))
+        assertTrue(ToolCatalog.suggestForInput("text/plain", "clip.txt", "eyJhbGciOiJIUzI1NiJ9.eyJhIjoxfQ.abc").first.contains("JWT"))
+    }
+
+    @Test
+    fun devEngineWorksEndToEnd() {
+        val matches = DevEngine.testRegex("""\d{4}-\d{2}-\d{2}""", "Dates: 2026-12-17 and 2027-01-01").getOrThrow()
+        assertEquals(2, matches.size)
+        assertEquals("2026-12-17", matches[0].fullMatch)
+
+        val diff = DevEngine.diffLines("a\nb\nc", "a\nx\nc")
+        assertTrue(diff.any { it.type == DiffType.REMOVED && it.text == "b" })
+        assertTrue(diff.any { it.type == DiffType.ADDED && it.text == "x" })
+
+        val b64 = DevEngine.base64Encode("OmniKit Local!")
+        assertEquals("OmniKit Local!", DevEngine.base64Decode(b64).getOrThrow())
+
+        val hashes = DevEngine.computeHashes("hello", "secret")
+        assertEquals("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", hashes["SHA-256"])
+        assertTrue(hashes.containsKey("HMAC-SHA256"))
+
+        val subnet = DevEngine.calculateSubnet("192.168.1.42/24").getOrThrow()
+        assertEquals("192.168.1.0", subnet.network)
+        assertEquals("192.168.1.255", subnet.broadcast)
+        assertEquals(254L, subnet.usableHosts)
+
+        assertEquals("755" to "rwxr-xr-x", DevEngine.chmodSummary(755))
+        assertEquals("FF", DevEngine.convertBase("255", 10).getOrThrow()["Hexadecimal (16)"])
+        assertTrue(DevEngine.explainCron("*/15 9-17 * * 1-5").getOrThrow().contains("every 15 minutes"))
+    }
+
+    @Test
+    fun dataEngineParsesProfilesAndConverts() {
+        val csv = "name,score\nAda,95\nLin,85\nAda,95"
+        val table = DataEngine.parseCsv(csv)
+        assertEquals(3, table.rows.size)
+        assertEquals(1, DataEngine.countDuplicates(table))
+
+        val cleaned = DataEngine.cleanCsv(table)
+        assertEquals(2, cleaned.rows.size)
+
+        val profiles = DataEngine.profileCsv(cleaned)
+        assertEquals("Text", profiles[0].inferredType)
+        assertEquals("Number", profiles[1].inferredType)
+        assertEquals(90.0, profiles[1].meanVal!!, 0.001)
+
+        val json = DataEngine.csvToJson(DataEngine.toCsvString(cleaned)).getOrThrow()
+        assertTrue(json.contains("\"Ada\""))
+        val roundTripCsv = DataEngine.jsonToCsv(json).getOrThrow()
+        val rtTable = DataEngine.parseCsv(roundTripCsv)
+        assertEquals(setOf("name", "score"), rtTable.headers.toSet())
+        assertEquals(2, rtTable.rows.size)
+        val nameIdx = rtTable.headers.indexOf("name")
+        val scoreIdx = rtTable.headers.indexOf("score")
+        assertTrue(rtTable.rows.any { it[nameIdx] == "Ada" && it[scoreIdx] == "95" })
+
+        val flat = DataEngine.flattenJson("""{"a":{"b":[10,20]}}""").getOrThrow()
+        assertEquals("10", flat["a.b[0]"])
+        assertEquals("20", flat["a.b[1]"])
+
+        val yaml = DataEngine.jsonToYaml("""{"app":"OmniKit","local":true}""").getOrThrow()
+        assertTrue(yaml.contains("app: OmniKit"))
+        val backJson = DataEngine.yamlToJson(yaml).getOrThrow()
+        assertTrue(backJson.contains("\"local\": true"))
+    }
+
+    @Test
+    fun textEngineTransformsAndExtracts() {
+        val stats = TextEngine.analyze("Hello world!\nSecond sentence here.")
+        assertEquals(5, stats.words)
+        assertEquals(2, stats.lines)
+        assertEquals(2, stats.sentences)
+
+        assertEquals("helloWorld", TextEngine.convertCase("Hello World", "camelCase"))
+        assertEquals("hello_world", TextEngine.convertCase("HelloWorld", "snake_case"))
+        assertEquals("omnikit-android-app", TextEngine.slugify("OmniKit Android App!"))
+        assertEquals("Uryyb", TextEngine.caesarCipher("Hello", 13))
+        assertEquals("Hello", TextEngine.caesarCipher(TextEngine.caesarCipher("Hello", 13), 13))
+
+        val emails = TextEngine.extract("Mail a@b.com and c@d.org", "Emails")
+        assertEquals(listOf("a@b.com", "c@d.org"), emails)
+
+        val latex = TextEngine.renderLatexToUnicode("\\frac{\\pi}{2} + \\infty")
+        assertTrue(latex.contains("π") && latex.contains("∞"))
+    }
+
+    @Test
+    fun designEngineColorAndContrastMath() {
+        assertEquals(Triple(103, 58, 183), DesignEngine.parseHex("#673AB7"))
+        val contrast = DesignEngine.contrastRatio(Triple(0, 0, 0), Triple(255, 255, 255))
+        assertEquals(21.0, contrast.ratio, 0.05)
+        assertTrue(contrast.aaaNormal)
+
+        val formats = DesignEngine.describeColor(255, 143, 199)
+        assertEquals("#FF8FC7", formats.hex)
+        assertTrue(formats.oklch.startsWith("oklch("))
+
+        assertEquals(5, DesignEngine.generateHarmony(103, 58, 183, "Analogous").size)
+        assertTrue(DesignEngine.cssClamp(16.0, 32.0).startsWith("clamp("))
+    }
+
+    @Test
+    fun securityEngineAesTotpPasswordAndRedaction() {
+        val pw = SecurityEngine.generatePassword(24)
+        assertEquals(24, pw.length)
+        val audit = SecurityEngine.auditPassword(pw)
+        assertTrue(audit.entropyBits > 90.0)
+
+        val encrypted = SecurityEngine.encryptAesGcm("Secret Payload 42", "correct-horse").getOrThrow()
+        assertTrue(encrypted.startsWith("OKAES1:"))
+        assertEquals("Secret Payload 42", SecurityEngine.decryptAesGcm(encrypted, "correct-horse").getOrThrow())
+        assertTrue(SecurityEngine.decryptAesGcm(encrypted, "wrong-password").isFailure)
+
+        // RFC 6238 SHA-1 test vector for secret "12345678901234567890" (Base32: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ) at T=59s -> 287082
+        val totp = SecurityEngine.generateTotp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", epochSeconds = 59L).getOrThrow()
+        assertEquals("287082", totp.code)
+
+        val redacted = SecurityEngine.redactPii("Email bob@test.com key sk_live_1234567890abcdef")
+        assertFalse(redacted.contains("bob@test.com"))
+        assertTrue(redacted.contains("[REDACTED_EMAIL]"))
+        assertTrue(redacted.contains("[REDACTED_SECRET]"))
+    }
+
+    @Test
+    fun utilityFilePdfAndMediaEngines() {
+        assertEquals(1.0, UtilityEngine.evaluateExpression("sin(45)^2 + cos(45)^2", degrees = true).getOrThrow(), 1e-9)
+        assertEquals(120.0, UtilityEngine.evaluateExpression("5!").getOrThrow(), 1e-9)
+        assertEquals(32.0, UtilityEngine.convertUnit("Temperature", 0.0, "c", "f"), 1e-6)
+        assertEquals(16 to 9, UtilityEngine.aspectRatioGcd(1920, 1080))
+        assertTrue(UtilityEngine.generateQrSvg("https://omnikit.app/").getOrThrow().startsWith("<svg"))
+
+        val pngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        assertEquals("image/png", FileEngine.detectMagicBytes(pngHeader).second)
+
+        val zip = FileEngine.createZip(listOf("hello.txt" to "OmniKit".toByteArray()))
+        val entries = FileEngine.listZipEntries(zip).getOrThrow()
+        assertEquals(1, entries.size)
+        assertEquals("OmniKit", String(FileEngine.extractZipEntry(zip, "hello.txt").getOrThrow()))
+
+        assertEquals(setOf(1, 2, 3, 5), PdfEngine.parsePageRange("1-3, 5", 10))
+
+        val srt = "1\n00:00:01,000 --> 00:00:02,500\nHi"
+        val vtt = MediaEngine.srtToVtt(srt)
+        assertTrue(vtt.startsWith("WEBVTT") && vtt.contains("00:00:01.000"))
+        val shifted = MediaEngine.shiftSubtitleTimestamps(srt, 1500)
+        assertTrue(shifted.contains("00:00:02,500 --> 00:00:04,000"))
+    }
+
+    @Test
+    fun elasticPhysicsMathBehavesCorrectly() {
+        // Toggle squash: round at endpoints (0 and 1), stretched horizontally & squashed vertically mid-slide (0.5)
+        val (wStart, hStart) = com.omnikit.app.ui.components.ElasticPhysicsMath.toggleSquashFactors(0f)
+        val (wMid, hMid) = com.omnikit.app.ui.components.ElasticPhysicsMath.toggleSquashFactors(0.5f)
+        val (wEnd, hEnd) = com.omnikit.app.ui.components.ElasticPhysicsMath.toggleSquashFactors(1f)
+        assertEquals(1f, wStart, 1e-4f)
+        assertEquals(1f, hStart, 1e-4f)
+        assertTrue("Knob must stretch wider mid-slide", wMid > 1.5f)
+        assertTrue("Knob must squash slightly shorter mid-slide", hMid < 0.9f)
+        assertEquals(1f, wEnd, 1e-4f)
+        assertEquals(1f, hEnd, 1e-4f)
+
+        // Magnetic button: inner label must lean further than the outer container
+        val (containerOff, labelOff) = com.omnikit.app.ui.components.ElasticPhysicsMath.magneticOffsets(30f, -15f, 20f)
+        assertTrue("Label leans further horizontally than container", kotlin.math.abs(labelOff.x) > kotlin.math.abs(containerOff.x))
+        assertTrue("Label leans further vertically than container", kotlin.math.abs(labelOff.y) > kotlin.math.abs(containerOff.y))
+
+        // Velocity tilt: proportional to velocity and clamped cleanly within maxAngleDeg
+        assertEquals(0f, com.omnikit.app.ui.components.ElasticPhysicsMath.velocityToTiltDegrees(0f), 1e-4f)
+        assertTrue(com.omnikit.app.ui.components.ElasticPhysicsMath.velocityToTiltDegrees(700f) > 0f)
+        assertEquals(18f, com.omnikit.app.ui.components.ElasticPhysicsMath.velocityToTiltDegrees(99999f, 18f), 1e-4f)
+        assertEquals(-18f, com.omnikit.app.ui.components.ElasticPhysicsMath.velocityToTiltDegrees(-99999f, 18f), 1e-4f)
+    }
+
+    @Test
+    fun chartExportEngineProducesValidXlsxSvgHtmlAndJson() {
+        val csv = "id,city,revenue,orders\n1,Paris,4200,32\n2,Oslo,3100,21\n3,Tokyo,7800,64"
+        val table = DataEngine.parseCsv(csv)
+
+        // Smart default column picker prefers "city" (1) and "revenue" (2) over "id" (0)
+        val (defLabel, defVal) = com.omnikit.app.engines.ChartExportEngine.pickDefaultColumns(table)
+        assertEquals(1, defLabel)
+        assertEquals(2, defVal)
+
+        val barReq = com.omnikit.app.engines.ChartExportRequest(
+            title = "Q4 Revenue",
+            chartKind = com.omnikit.app.engines.ChartKind.BAR,
+            table = table,
+            labelCol = defLabel,
+            valueCol = defVal,
+            includeDataSnapshot = true
+        )
+
+        // 1. Excel .xlsx with embedded OOXML Bar Chart + data cells
+        val xlsxBar = com.omnikit.app.engines.ChartExportEngine.exportXlsx(barReq)
+        val zipEntries = FileEngine.listZipEntries(xlsxBar).getOrThrow().map { it.name }.toSet()
+        assertTrue("[Content_Types].xml" in zipEntries)
+        assertTrue("xl/worksheets/sheet1.xml" in zipEntries)
+        assertTrue("xl/charts/chart1.xml" in zipEntries)
+        assertTrue("xl/drawings/drawing1.xml" in zipEntries)
+        val sheetXml = String(FileEngine.extractZipEntry(xlsxBar, "xl/worksheets/sheet1.xml").getOrThrow())
+        assertTrue(sheetXml.contains("Paris") && sheetXml.contains("7800"))
+        val barChartXml = String(FileEngine.extractZipEntry(xlsxBar, "xl/charts/chart1.xml").getOrThrow())
+        assertTrue(barChartXml.contains("<c:barChart>"))
+        assertTrue(barChartXml.contains("\$B\$2:\$B\$4"))
+        assertTrue(barChartXml.contains("\$C\$2:\$C\$4"))
+
+        // 2. Excel .xlsx with embedded OOXML Line Chart
+        val lineReq = barReq.copy(chartKind = com.omnikit.app.engines.ChartKind.LINE)
+        val xlsxLine = com.omnikit.app.engines.ChartExportEngine.exportXlsx(lineReq)
+        val lineChartXml = String(FileEngine.extractZipEntry(xlsxLine, "xl/charts/chart1.xml").getOrThrow())
+        assertTrue(lineChartXml.contains("<c:lineChart>"))
+
+        // 3. SVG Vector with Bar/Line chart + data snapshot
+        val svgBar = com.omnikit.app.engines.ChartExportEngine.exportSvg(barReq)
+        assertTrue(svgBar.startsWith("<svg") && svgBar.contains("Q4 Revenue") && svgBar.contains("Input Data Snapshot"))
+        val svgLine = com.omnikit.app.engines.ChartExportEngine.exportSvg(lineReq)
+        assertTrue(svgLine.contains("<polyline"))
+
+        // 4. Standalone HTML report with SVG chart + full HTML table
+        val html = com.omnikit.app.engines.ChartExportEngine.exportHtml(barReq)
+        assertTrue(html.contains("<!DOCTYPE html>") && html.contains("<table>") && html.contains("Tokyo"))
+
+        // 5. Structured JSON snapshot with chart series + dataSnapshot
+        val json = com.omnikit.app.engines.ChartExportEngine.exportJsonSnapshot(barReq)
+        assertTrue(json.contains("\"chartType\": \"bar\"") && json.contains("\"dataSnapshot\"") && json.contains("Paris"))
+
+        // Excel column letters (A..Z, AA)
+        assertEquals("A", com.omnikit.app.engines.ChartExportEngine.excelColumnName(0))
+        assertEquals("Z", com.omnikit.app.engines.ChartExportEngine.excelColumnName(25))
+        assertEquals("AA", com.omnikit.app.engines.ChartExportEngine.excelColumnName(26))
+    }
+}

@@ -1,0 +1,21 @@
+# Gradle & Android Studio
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+
+# Compiled APKs & bundles
+*.apk
+*.ap_
+*.aab
+
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+*~

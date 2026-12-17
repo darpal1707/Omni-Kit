@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Expressive OmniKit Emblem -->
+    <path
+        android:fillColor="#FF8FC7"
+        android:pathData="M54,24 C69,24 81,34 83,49 C85,61 77,73 67,79 C57,85 45,84 36,77 C27,70 23,57 26,45 C29,33 40,24 54,24 Z" />
+    <!-- Bold O ring monogram -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="8.5"
+        android:pathData="M54,37 A17,17 0 1,0 54,71 A17,17 0 1,0 54,37 Z" />
+    <!-- Subtle inner spark dot -->
+    <path
+        android:fillColor="#FFE5F1"
+        android:pathData="M67,35 A3.5,3.5 0 1,0 67,42 A3.5,3.5 0 1,0 67,35 Z" />
+</vector>
