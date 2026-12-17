@@ -2,12 +2,49 @@
 
 A 100% local, privacy-first native Android utility suite inspired by `jellykit.site`, built with **Kotlin**, **Jetpack Compose**, and **Elastic Material 3 Expressive (`material3:1.5.0-alpha15`)**.
 
+## Download Latest Release
+
+[![Download OmniKit APK](https://img.shields.io/badge/Download_APK-v1.0.0_(8.2_MB)-673AB7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/darpal1707/Omni-Kit/releases/latest/download/OmniKit.apk)
+[![All Releases](https://img.shields.io/badge/GitHub-Releases-D81B60?style=for-the-badge&logo=github&logoColor=white)](https://github.com/darpal1707/Omni-Kit/releases/latest)
+
+- **Direct APK Download (Android 8.0+ / API 26+)**: [`OmniKit.apk` (Latest Release)](https://github.com/darpal1707/Omni-Kit/releases/latest/download/OmniKit.apk)
+- **Release Notes & Assets**: [View Latest Release on GitHub](https://github.com/darpal1707/Omni-Kit/releases/latest)
+
+---
+
+## Screenshots
+
+### Core Screens & Elastic Material 3 UI
+
+| Home (Light) | Home (Dark) | All Tools (153+) |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/01_home_light.png" width="240" alt="OmniKit Home Light" /> | <img src="docs/screenshots/02_home_dark.png" width="240" alt="OmniKit Home Dark" /> | <img src="docs/screenshots/03_tools_catalog.png" width="240" alt="OmniKit All Tools Catalog" /> |
+
+| Universal Drop | Settings & Elastic UI Lab |
+| :---: | :---: |
+| <img src="docs/screenshots/04_universal_drop.png" width="240" alt="OmniKit Universal Drop" /> | <img src="docs/screenshots/05_settings_elastic_lab.png" width="240" alt="OmniKit Settings and Elastic UI Lab" /> |
+
+### Native On-Device Tool Workspaces
+
+| Gradient Generator | QR Code Generator | CSV Charts & Export |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/06_design_gradient.png" width="240" alt="OmniKit Gradient Generator" /> | <img src="docs/screenshots/07_utility_qr_code.png" width="240" alt="OmniKit QR Code Generator" /> | <img src="docs/screenshots/08_data_csv_charts.png" width="240" alt="OmniKit CSV Charts and Export" /> |
+
+| TOTP 2FA Generator | Diff Checker | Exported Chart + Data Report |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/09_security_totp.png" width="240" alt="OmniKit TOTP 2FA Generator" /> | <img src="docs/screenshots/10_dev_diff_checker.png" width="240" alt="OmniKit Diff Checker" /> | <img src="docs/screenshots/11_exported_chart_report_png.png" width="240" alt="OmniKit Exported Chart and Data Snapshot Report" /> |
+
+---
+
+## Highlights
+
 - **Zero `INTERNET` permission** — every image edit, PDF signature, CSV chart export, password, invoice, and media inspection runs strictly on-device.
 - **153+ native offline tools across 13 categories**: Images, PDF, Data, Developer, Text, Design, Career, Files, Utilities, Business, Social, Security, and Media.
 - **Universal Drop & Android Share Receiver**: Pick any file, paste clipboard text, or share from another Android app to auto-detect type/magic bytes and launch matching tools.
 - **CSV Charts & Multi-Format Export**: Plot Bar or Line charts and export with a formatted input data snapshot to **Excel (`.xlsx` with native embedded OOXML charts)**, **PDF**, **PNG**, **SVG**, **standalone HTML**, **CSV**, and **JSON**.
 
 ## Elastic Material 3 Micro-Interactions
+
 - **Toggle Squash** (`ElasticSquashSwitch`) — knob stretches as it slides, then lands round.
 - **Hold to Confirm** (`HoldToConfirmButton`) — drains smoothly back if released early for safer deletes.
 - **Magnetic Button** (`MagneticButton`) — leans toward touch/pointer while the inner label leans further.
@@ -24,7 +61,7 @@ A 100% local, privacy-first native Android utility suite inspired by `jellykit.s
 Requirements: JDK 17+, Android SDK (`compileSdk = 36`, `minSdk = 26`).
 
 ```bash
-# Run all unit tests & Robolectric Compose checks
+# Run all unit tests & Robolectric Compose screenshot checks
 ./gradlew testDebugUnitTest
 
 # Build compact R8-minified APK (~8.2 MB)
