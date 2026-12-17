@@ -45,7 +45,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -59,6 +58,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapVert
@@ -333,6 +333,15 @@ fun PdfStudioWorkspace(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            ElasticButton(
+                text = "Pick PDF Document (${documents.size})",
+                icon = Icons.Rounded.PictureAsPdf,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { addDocsLauncher.launch(arrayOf("application/pdf", "image/*")) }
+            )
+        }
+
         if (busy) {
             item { ExpressiveProcessingBanner("Loading PDF Studio pages on-device…") }
         }
@@ -396,7 +405,7 @@ fun PdfStudioWorkspace(
                     ) {
                         Text(
                             text = when (selectionCount) {
-                                0 -> if (pages.isEmpty()) "Add a PDF or image below to begin"
+                                0 -> if (pages.isEmpty()) "Pick a PDF document above to begin"
                                 else "No page selected — tap a page above"
                                 1 -> "1 page selected"
                                 else -> "$selectionCount pages selected"
@@ -693,27 +702,21 @@ fun PdfStudioWorkspace(
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    if (documents.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-                    // Documents section + Add PDFs or images button
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Documents",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold
-                        )
-
-                        if (documents.isEmpty()) {
+                        // Loaded Documents summary
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
-                                text = "No documents loaded yet.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Documents",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
                             )
-                        } else {
+
                             documents.forEach { doc ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -737,16 +740,6 @@ fun PdfStudioWorkspace(
                                 }
                             }
                         }
-
-                        StudioOutlineActionButton(
-                            text = "Add PDFs or images",
-                            icon = Icons.AutoMirrored.Rounded.NoteAdd,
-                            enabled = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                addDocsLauncher.launch(arrayOf("application/pdf", "image/*"))
-                            }
-                        )
                     }
                 }
             }
