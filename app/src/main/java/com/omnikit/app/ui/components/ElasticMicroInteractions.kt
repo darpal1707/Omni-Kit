@@ -1329,33 +1329,33 @@ fun LiquidHeartButton(
                 fillLevel.animateTo(
                     targetValue = if (isFavorite) 1f else 0f,
                     animationSpec = spring(
-                        dampingRatio = 0.62f,
-                        stiffness = 190f
+                        dampingRatio = 0.56f,
+                        stiffness = 72f
                     )
                 )
             }
             launch {
-                // Inject liquid slosh energy, then damp down until calm & settled
+                // Inject liquid slosh energy, then damp smoothly over ~2.2s so the waves are clearly visible
                 sloshAmp.snapTo(1f)
                 sloshAmp.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 1250, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 2200, easing = FastOutSlowInEasing)
                 )
             }
             launch {
                 sloshPhase.snapTo(0f)
                 sloshPhase.animateTo(
-                    targetValue = (4.5 * 2.0 * PI).toFloat(),
-                    animationSpec = tween(durationMillis = 1250, easing = LinearEasing)
+                    targetValue = (3.2 * 2.0 * PI).toFloat(),
+                    animationSpec = tween(durationMillis = 2200, easing = LinearEasing)
                 )
             }
             launch {
-                bounceTilt.snapTo(if (isFavorite) -14f else 10f)
+                bounceTilt.snapTo(if (isFavorite) -15f else 11f)
                 bounceTilt.animateTo(
                     targetValue = 0f,
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = 240f
+                        dampingRatio = 0.48f,
+                        stiffness = 110f
                     )
                 )
             }
@@ -1363,8 +1363,8 @@ fun LiquidHeartButton(
     }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFavorite) 1.08f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 360f),
+        targetValue = if (isFavorite) 1.09f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 175f),
         label = "liquidHeartScale"
     )
     val glassOutline = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
@@ -1407,7 +1407,7 @@ fun LiquidHeartButton(
             if (level > 0.01f) {
                 clipPath(heartPath) {
                     val baseY = h * (1.02f - level * 0.98f)
-                    val amp = h * 0.13f * sloshAmp.value
+                    val amp = h * 0.16f * sloshAmp.value
                     val phase = sloshPhase.value
 
                     // Back deeper wave for 3D liquid parallax

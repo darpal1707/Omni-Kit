@@ -399,4 +399,47 @@ class OmniKitScreenshotCaptureTest {
             }
         }
     }
+
+    @Test
+    fun capturePdfStudioPageActions() {
+        val sampleUri = android.net.Uri.parse("content://omnikit/commander_guide.pdf")
+        val mockStudioPages = listOf(
+            com.omnikit.app.engines.PdfStudioPage(
+                uid = "p1",
+                source = com.omnikit.app.engines.PdfStudioPageSource.FromPdf(sampleUri, 0, "Commander Guide to Personal Ops.pdf"),
+                previewBitmap = createSyntheticPdfPageBitmap(1, "Executive Summary", android.graphics.Color.rgb(103, 58, 183))
+            ),
+            com.omnikit.app.engines.PdfStudioPage(
+                uid = "p2",
+                source = com.omnikit.app.engines.PdfStudioPageSource.FromPdf(sampleUri, 1, "Commander Guide to Personal Ops.pdf"),
+                previewBitmap = createSyntheticPdfPageBitmap(2, "Operations Guide", android.graphics.Color.rgb(0, 137, 123))
+            ),
+            com.omnikit.app.engines.PdfStudioPage(
+                uid = "p3",
+                source = com.omnikit.app.engines.PdfStudioPageSource.FromPdf(sampleUri, 2, "Commander Guide to Personal Ops.pdf"),
+                previewBitmap = createSyntheticPdfPageBitmap(3, "Q4 Benchmarks", android.graphics.Color.rgb(21, 101, 192))
+            ),
+            com.omnikit.app.engines.PdfStudioPage(
+                uid = "p4",
+                source = com.omnikit.app.engines.PdfStudioPageSource.FromPdf(sampleUri, 3, "Commander Guide to Personal Ops.pdf"),
+                previewBitmap = createSyntheticPdfPageBitmap(4, "Appendix & Sign-Off", android.graphics.Color.rgb(216, 27, 96))
+            )
+        )
+        val mockDocs = listOf(
+            com.omnikit.app.engines.StudioDocEntry(
+                id = "doc1",
+                name = "Commander Guide to Personal Ops.pdf",
+                pageCount = 4,
+                sizeBytes = 581 * 1024L
+            )
+        )
+        renderAndSave("13_pdf_studio_page_actions.png", ThemeMode.LIGHT) {
+            com.omnikit.app.ui.tools.PdfStudioWorkspace(
+                droppedPayload = null,
+                previewPagesOverride = mockStudioPages,
+                previewDocsOverride = mockDocs,
+                initialSelectedIds = setOf("p1")
+            )
+        }
+    }
 }

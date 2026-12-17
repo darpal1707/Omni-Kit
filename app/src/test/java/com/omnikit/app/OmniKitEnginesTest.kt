@@ -266,4 +266,71 @@ class OmniKitEnginesTest {
         assertEquals("Z", com.omnikit.app.engines.ChartExportEngine.excelColumnName(25))
         assertEquals("AA", com.omnikit.app.engines.ChartExportEngine.excelColumnName(26))
     }
+
+    @Test
+    fun pdfStudioOpsAffectOnlySelectedPages() {
+        data class MockPage(val id: String, val label: String, val rot: Int = 0, val wm: String = "")
+        val initial = listOf(
+            MockPage("p1", "Page 1"),
+            MockPage("p2", "Page 2"),
+            MockPage("p3", "Page 3"),
+            MockPage("p4", "Page 4")
+        )
+
+        // Empty selection must be a strict no-op across all operations
+        assertEquals(
+            initial,
+            com.omnikit.app.engines.PdfStudioOps.rotateSelected(initial, emptySet(), { it.id }, { p, d -> p.copy(rot = (p.rot + d).mod(360)) }, 90)
+        )
+        assertEquals(
+            initial,
+            com.omnikit.app.engines.PdfStudioOps.deleteSelected(initial, emptySet()) { it.id }
+        )
+
+        // Rotate right (+90°) on p2 ONLY — p1, p3, p4 stay at 0°
+        val rotated = com.omnikit.app.engines.PdfStudioOps.rotateSelected(
+            initial, setOf("p2"), { it.id }, { p, d -> p.copy(rot = (p.rot + d).mod(360)) }, 90
+        )
+        assertEquals(listOf(0, 90, 0, 0), rotated.map { it.rot })
+
+        // Rotate left (-90°) on p1 ONLY -> 270°, others stay untouched
+        val rotatedLeft = com.omnikit.app.engines.PdfStudioOps.rotateSelected(
+            rotated, setOf("p1"), { it.id }, { p, d -> p.copy(rot = (p.rot + d).mod(360)) }, -90
+        )
+        assertEquals(listOf(270, 90, 0, 0), rotatedLeft.map { it.rot })
+
+        // Duplicate p2 ONLY
+        val duped = com.omnikit.app.engines.PdfStudioOps.duplicateSelected(
+            initial, setOf("p2"), { it.id }, { it.copy(id = "${it.id}_copy") }
+        )
+        assertEquals(listOf("p1", "p2", "p2_copy", "p3", "p4"), duped.map { it.id })
+
+        // Delete p3 ONLY
+        val deleted = com.omnikit.app.engines.PdfStudioOps.deleteSelected(initial, setOf("p3")) { it.id }
+        assertEquals(listOf("p1", "p2", "p4"), deleted.map { it.id })
+
+        // Move p3 to start / Move p1 to end
+        val movedStart = com.omnikit.app.engines.PdfStudioOps.moveSelectedToStart(initial, setOf("p3")) { it.id }
+        assertEquals(listOf("p3", "p1", "p2", "p4"), movedStart.map { it.id })
+        val movedEnd = com.omnikit.app.engines.PdfStudioOps.moveSelectedToEnd(initial, setOf("p1")) { it.id }
+        assertEquals(listOf("p2", "p3", "p4", "p1"), movedEnd.map { it.id })
+
+        // Reverse selected (p1, p4) leaves unselected p2 and p3 untouched in their exact slots
+        val reversed = com.omnikit.app.engines.PdfStudioOps.reverseSelected(initial, setOf("p1", "p4")) { it.id }
+        assertEquals(listOf("p4", "p2", "p3", "p1"), reversed.map { it.id })
+        // Reverse with single selection is a safe no-op
+        assertEquals(initial, com.omnikit.app.engines.PdfStudioOps.reverseSelected(initial, setOf("p2")) { it.id })
+
+        // Blank page inserts right after selected p2
+        val withBlank = com.omnikit.app.engines.PdfStudioOps.insertBlankAfterSelected(
+            initial, setOf("p2"), { it.id }, { MockPage("blank1", "Blank") }
+        )
+        assertEquals(listOf("p1", "p2", "blank1", "p3", "p4"), withBlank.map { it.id })
+
+        // Watermark applies strictly to selected page p4
+        val watermarked = com.omnikit.app.engines.PdfStudioOps.applyWatermarkToSelected(
+            initial, setOf("p4"), { it.id }, { it.copy(wm = "DRAFT") }
+        )
+        assertEquals(listOf("", "", "", "DRAFT"), watermarked.map { it.wm })
+    }
 }

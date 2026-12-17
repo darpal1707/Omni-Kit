@@ -64,6 +64,144 @@ data class ResumeRequest(
     val accentHex: String = "#673AB7"
 )
 
+sealed class PdfStudioPageSource {
+    data class FromPdf(val uri: Uri, val pageIndexZeroBased: Int, val docName: String) : PdfStudioPageSource()
+    data class FromImage(val uri: Uri, val imageName: String) : PdfStudioPageSource()
+    data object Blank : PdfStudioPageSource()
+}
+
+data class StudioDocEntry(
+    val id: String,
+    val name: String,
+    val pageCount: Int,
+    val sizeBytes: Long
+)
+
+data class PdfStudioPage(
+    val uid: String,
+    val source: PdfStudioPageSource,
+    val rotationDeltaDeg: Int = 0,
+    val watermarkText: String = "",
+    val signatureBitmap: Bitmap? = null,
+    val previewBitmap: Bitmap
+)
+
+/**
+ * Pure, selection-scoped page operations for PDF Studio.
+ * Every operation affects ONLY the selected page(s) and never mutates unselected pages.
+ */
+object PdfStudioOps {
+
+    fun <T> rotateSelected(
+        pages: List<T>,
+        selectedIds: Set<String>,
+        idOf: (T) -> String,
+        rotateBy: (T, Int) -> T,
+        deltaDeg: Int
+    ): List<T> {
+        if (selectedIds.isEmpty()) return pages
+        return pages.map { page ->
+            if (idOf(page) in selectedIds) rotateBy(page, deltaDeg) else page
+        }
+    }
+
+    fun <T> duplicateSelected(
+        pages: List<T>,
+        selectedIds: Set<String>,
+        idOf: (T) -> String,
+        clone: (T) -> T
+    ): List<T> {
+        if (selectedIds.isEmpty()) return pages
+        val out = mutableListOf<T>()
+        for (page in pages) {
+            out += page
+            if (idOf(page) in selectedIds) {
+                out += clone(page)
+            }
+        }
+        return out
+    }
+
+    fun <T> deleteSelected(
+        pages: List<T>,
+        selectedIds: Set<String>,
+        idOf: (T) -> String
+    ): List<T> {
+        if (selectedIds.isEmpty()) return pages
+        return pages.filterNot { idOf(it) in selectedIds }
+    }
+
+    fun <T> moveSelectedToStart(
+        pages: List<T>,
+        selectedIds: Set<String>,
+        idOf: (T) -> String
+    ): List<T> {
+        if (selectedIds.isEmpty()) return pages
+        val (selected, others) = pages.partition { idOf(it) in selectedIds }
+        return selected + others
+    }
+
+    fun <T> moveSelectedToEnd(
+        pages: List<T>,
+        selectedIds: Set<String>,
+        idOf: (T) -> String
+    ): List<T> {
+        if (selectedIds.isEmpty()) return pages
+        val (selected, others) = pages.partition { idOf(it) in selectedIds }
+        return others + selected
+    }
+
+    /**
+     * Reverses ONLY the selected pages inside their own occupied slots,
+     * leaving every unselected page untouched in its original index.
+     */
+    fun <T> reverseSelected(
+        pages: List<T>,
+        selectedIds: Set<String>,
+        idOf: (T) -> String
+    ): List<T> {
+        if (selectedIds.size < 2) return pages
+        val selectedIndices = pages.indices.filter { idOf(pages[it]) in selectedIds }
+        if (selectedIndices.size < 2) return pages
+        val reversedSelected = selectedIndices.map { pages[it] }.reversed()
+        val mutable = pages.toMutableList()
+        selectedIndices.forEachIndexed { pos, originalIdx ->
+            mutable[originalIdx] = reversedSelected[pos]
+        }
+        return mutable
+    }
+
+    /**
+     * Inserts a new blank page immediately after the last selected page.
+     * Does nothing if no page is selected.
+     */
+    fun <T> insertBlankAfterSelected(
+        pages: List<T>,
+        selectedIds: Set<String>,
+        idOf: (T) -> String,
+        createBlank: () -> T
+    ): List<T> {
+        if (selectedIds.isEmpty()) return pages
+        val anchorIdx = pages.indexOfLast { idOf(it) in selectedIds }
+        if (anchorIdx < 0) return pages
+        val mutable = pages.toMutableList()
+        mutable.add(anchorIdx + 1, createBlank())
+        return mutable
+    }
+
+    fun <T> applyWatermarkToSelected(
+        pages: List<T>,
+        selectedIds: Set<String>,
+        idOf: (T) -> String,
+        applyWatermark: (T) -> T
+    ): List<T> {
+        if (selectedIds.isEmpty()) return pages
+        return pages.map { page ->
+            if (idOf(page) in selectedIds) applyWatermark(page) else page
+        }
+    }
+}
+
 object PdfEngine {
 
     fun inspectPdf(context: Context, uri: Uri): Result<PdfSummary> = runCatching {
@@ -395,6 +533,118 @@ object PdfEngine {
         }
         parts += if (start == prev) "$start" else "$start-$prev"
         return parts.joinToString(", ")
+    }
+
+    /**
+     * Creates a crisp blank white A4 preview bitmap for Blank Page insertion in PDF Studio.
+     */
+    fun createBlankPagePreview(width: Int = 360, height: Int = 508): Bitmap {
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.WHITE)
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(222, 226, 236)
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        c.drawRect(8f, 8f, width - 8f, height - 8f, border)
+        val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(160, 168, 185)
+            textSize = 22f
+            textAlign = Paint.Align.CENTER
+        }
+        c.drawText("Blank Page", width / 2f, height / 2f + 8f, txt)
+        return bmp
+    }
+
+    /**
+     * Exports a composed list of PDF Studio pages (from one or more PDFs, images, or blank pages),
+     * applying each page's individual rotation, watermark, and signature strictly to that page.
+     */
+    fun exportStudioPages(context: Context, pages: List<PdfStudioPage>): Result<ByteArray> = runCatching {
+        require(pages.isNotEmpty()) { "Select or keep at least one page to export" }
+        val openedPdfs = linkedMapOf<Uri, PDDocument>()
+        try {
+            PDDocument().use { outDoc ->
+                var lastMediaBox: PDRectangle = PDRectangle.A4
+                for (spec in pages) {
+                    val outPage: PDPage = when (val src = spec.source) {
+                        is PdfStudioPageSource.FromPdf -> {
+                            val srcDoc = openedPdfs.getOrPut(src.uri) {
+                                context.contentResolver.openInputStream(src.uri)?.use { stream ->
+                                    PDDocument.load(stream)
+                                } ?: throw IllegalStateException("Cannot open PDF: ${src.docName}")
+                            }
+                            require(src.pageIndexZeroBased in 0 until srcDoc.numberOfPages) {
+                                "Page ${src.pageIndexZeroBased + 1} out of bounds"
+                            }
+                            val imported = outDoc.importPage(srcDoc.getPage(src.pageIndexZeroBased))
+                            imported.rotation = (imported.rotation + spec.rotationDeltaDeg).mod(360)
+                            imported
+                        }
+
+                        is PdfStudioPageSource.FromImage -> {
+                            val rawBmp = ImageEngine.decodeSampledBitmap(context, src.uri, maxDim = 1800).getOrThrow()
+                            val bmp = if (spec.rotationDeltaDeg.mod(360) != 0) {
+                                val m = android.graphics.Matrix().apply { postRotate(spec.rotationDeltaDeg.toFloat()) }
+                                Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, m, true)
+                            } else rawBmp
+                            val imgPage = PDPage(PDRectangle(bmp.width.toFloat(), bmp.height.toFloat()))
+                            outDoc.addPage(imgPage)
+                            val pdImg = JPEGFactory.createFromImage(outDoc, bmp, 0.88f)
+                            PDPageContentStream(outDoc, imgPage).use { cs ->
+                                cs.drawImage(pdImg, 0f, 0f, bmp.width.toFloat(), bmp.height.toFloat())
+                            }
+                            imgPage
+                        }
+
+                        is PdfStudioPageSource.Blank -> {
+                            val blankPage = PDPage(lastMediaBox)
+                            blankPage.rotation = spec.rotationDeltaDeg.mod(360)
+                            outDoc.addPage(blankPage)
+                            blankPage
+                        }
+                    }
+
+                    lastMediaBox = outPage.mediaBox ?: PDRectangle.A4
+
+                    if (spec.watermarkText.isNotBlank()) {
+                        val box = outPage.mediaBox ?: PDRectangle.A4
+                        PDPageContentStream(outDoc, outPage, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                            cs.beginText()
+                            cs.setFont(PDType1Font.HELVETICA_BOLD, 44f)
+                            @Suppress("DEPRECATION")
+                            cs.setNonStrokingColor(180, 180, 180)
+                            cs.setTextMatrix(
+                                Matrix.getRotateInstance(
+                                    Math.toRadians(35.0),
+                                    box.width * 0.22f,
+                                    box.height * 0.35f
+                                )
+                            )
+                            cs.showText(spec.watermarkText.take(40))
+                            cs.endText()
+                        }
+                    }
+
+                    spec.signatureBitmap?.let { sigBmp ->
+                        val box = outPage.mediaBox ?: PDRectangle.A4
+                        val pdSig = LosslessFactory.createFromImage(outDoc, sigBmp)
+                        val sigW = box.width * 0.32f
+                        val sigH = sigW * (sigBmp.height.toFloat() / sigBmp.width.coerceAtLeast(1))
+                        PDPageContentStream(outDoc, outPage, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                            cs.drawImage(pdSig, box.width - sigW - 40f, 52f, sigW, sigH)
+                        }
+                    }
+                }
+
+                val baos = ByteArrayOutputStream()
+                outDoc.save(baos)
+                baos.toByteArray()
+            }
+        } finally {
+            openedPdfs.values.forEach { runCatching { it.close() } }
+        }
     }
 
     // ==================== BUSINESS & CAREER PDF GENERATORS ====================

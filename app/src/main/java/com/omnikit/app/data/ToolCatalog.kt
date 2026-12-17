@@ -34,7 +34,7 @@ object ToolCatalog {
 
         // ==================== 02. PDF ====================
         ToolDefinition("pdf_editor", "PDF Editor & Sign", "Add signatures, watermarks, page numbers & organize PDF pages", ToolCategory.PDF, ToolWorkspace.PDF, "sign", listOf("annotate", "sign", "edit"), featured = true, topRank = 2),
-        ToolDefinition("pdf_studio", "PDF Studio", "Inspect, preview pages, rotate, reorder & export PDFs in one place", ToolCategory.PDF, ToolWorkspace.PDF, "studio", listOf("workspace", "pages", "organize"), featured = true, topRank = 5),
+        ToolDefinition("pdf_studio", "PDF Studio", "Select individual pages to rotate, duplicate, delete, reorder, insert blank pages, watermark & extract", ToolCategory.PDF, ToolWorkspace.PDF, "studio", listOf("workspace", "pages", "organize", "rotate", "duplicate", "blank", "extract"), featured = true, topRank = 5),
         ToolDefinition("merge_pdf", "Merge PDF", "Combine multiple PDF documents into a single PDF file", ToolCategory.PDF, ToolWorkspace.PDF, "merge", listOf("combine", "join", "concat"), topRank = 6, quickAction = true),
         ToolDefinition("compress_pdf", "Compress PDF", "Reduce PDF file size locally by optimizing embedded images", ToolCategory.PDF, ToolWorkspace.PDF, "compress", listOf("shrink", "reduce", "smaller"), featured = true, topRank = 7, quickAction = true),
         ToolDefinition("split_pdf", "Split PDF", "Remove individual pages visually, filter by range & inspect pages full-screen", ToolCategory.PDF, ToolWorkspace.PDF, "split", listOf("ranges", "separate", "remove", "pages", "fullscreen", "zoom"), quickAction = true),

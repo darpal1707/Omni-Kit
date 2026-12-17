@@ -112,6 +112,10 @@ fun PdfToolWorkspace(
     previewThumbnailsOverride: List<Bitmap>? = null,
     initialRemovedPages: Set<Int> = emptySet()
 ) {
+    if (tool.mode == "studio" && previewThumbnailsOverride == null) {
+        PdfStudioWorkspace(droppedPayload = droppedPayload)
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
