@@ -80,28 +80,63 @@ object PdfEngine {
         } ?: throw IllegalStateException("Cannot open PDF")
     }
 
-    fun renderPageThumbnails(context: Context, uri: Uri, maxPages: Int = 12, thumbWidth: Int = 360): Result<List<Bitmap>> = runCatching {
+    fun renderPageThumbnails(context: Context, uri: Uri, maxPages: Int = 60, thumbWidth: Int = 360): Result<List<Bitmap>> = runCatching {
         val temp = File(context.cacheDir, "pdf_preview_${System.currentTimeMillis()}.pdf")
         context.contentResolver.openInputStream(uri)?.use { input ->
             temp.outputStream().use { input.copyTo(it) }
         }
         val out = mutableListOf<Bitmap>()
-        ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                val count = minOf(renderer.pageCount, maxPages)
-                for (i in 0 until count) {
-                    renderer.openPage(i).use { page ->
-                        val h = (thumbWidth.toFloat() / page.width * page.height).toInt().coerceAtLeast(100)
-                        val bmp = Bitmap.createBitmap(thumbWidth, h, Bitmap.Config.ARGB_8888)
-                        bmp.eraseColor(Color.WHITE)
-                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        out += bmp
+        try {
+            ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    val count = minOf(renderer.pageCount, maxPages)
+                    for (i in 0 until count) {
+                        renderer.openPage(i).use { page ->
+                            val h = (thumbWidth.toFloat() / page.width * page.height).toInt().coerceAtLeast(100)
+                            val bmp = Bitmap.createBitmap(thumbWidth, h, Bitmap.Config.ARGB_8888)
+                            bmp.eraseColor(Color.WHITE)
+                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            out += bmp
+                        }
                     }
                 }
             }
+        } finally {
+            temp.delete()
         }
-        temp.delete()
         out
+    }
+
+    /**
+     * Renders a single PDF page at crisp high resolution for full-screen inspection and zooming.
+     */
+    fun renderSinglePageHighRes(
+        context: Context,
+        uri: Uri,
+        pageIndex: Int,
+        targetWidth: Int = 1600
+    ): Result<Bitmap> = runCatching {
+        val temp = File(context.cacheDir, "pdf_hires_${System.currentTimeMillis()}.pdf")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            temp.outputStream().use { input.copyTo(it) }
+        }
+        try {
+            ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    require(pageIndex in 0 until renderer.pageCount) { "Page out of bounds" }
+                    renderer.openPage(pageIndex).use { page ->
+                        val w = targetWidth.coerceIn(720, 2200)
+                        val h = (w.toFloat() / page.width * page.height).toInt().coerceAtLeast(200)
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bmp
+                    }
+                }
+            }
+        } finally {
+            temp.delete()
+        }
     }
 
     fun mergePdfs(context: Context, uris: List<Uri>): Result<ByteArray> = runCatching {
@@ -117,6 +152,24 @@ object PdfEngine {
             streams.forEach { runCatching { it.close() } }
         }
         baos.toByteArray()
+    }
+
+    fun exportSelectedPages(context: Context, uri: Uri, keptPagesOneBased: List<Int>): Result<ByteArray> = runCatching {
+        require(keptPagesOneBased.isNotEmpty()) { "Keep at least one page to export" }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream).use { src ->
+                val validPages = keptPagesOneBased.filter { it in 1..src.numberOfPages }
+                require(validPages.isNotEmpty()) { "No valid pages selected" }
+                PDDocument().use { outDoc ->
+                    validPages.forEach { pageNum ->
+                        outDoc.importPage(src.getPage(pageNum - 1))
+                    }
+                    val baos = ByteArrayOutputStream()
+                    outDoc.save(baos)
+                    baos.toByteArray()
+                }
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
     }
 
     fun extractOrDeletePages(context: Context, uri: Uri, rangeSpec: String, deleteMode: Boolean): Result<ByteArray> = runCatching {
@@ -317,6 +370,31 @@ object PdfEngine {
             }
         }
         return out
+    }
+
+    fun computeKeptPages(totalPages: Int, removedPages: Set<Int>): List<Int> {
+        if (totalPages <= 0) return emptyList()
+        return (1..totalPages).filter { it !in removedPages }
+    }
+
+    fun formatPageRange(pages: Collection<Int>): String {
+        val sorted = pages.filter { it > 0 }.distinct().sorted()
+        if (sorted.isEmpty()) return ""
+        val parts = mutableListOf<String>()
+        var start = sorted.first()
+        var prev = start
+        for (i in 1 until sorted.size) {
+            val cur = sorted[i]
+            if (cur == prev + 1) {
+                prev = cur
+            } else {
+                parts += if (start == prev) "$start" else "$start-$prev"
+                start = cur
+                prev = cur
+            }
+        }
+        parts += if (start == prev) "$start" else "$start-$prev"
+        return parts.joinToString(", ")
     }
 
     // ==================== BUSINESS & CAREER PDF GENERATORS ====================

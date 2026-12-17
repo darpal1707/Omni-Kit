@@ -294,4 +294,109 @@ class OmniKitScreenshotCaptureTest {
         assert(pngBytes.size > 10_000) { "PNG chart snapshot must be non-empty" }
         File(outDir, "11_exported_chart_report_png.png").writeBytes(pngBytes)
     }
+
+    private fun createSyntheticPdfPageBitmap(
+        pageNumber: Int,
+        title: String,
+        accentColor: Int
+    ): Bitmap {
+        val w = 360
+        val h = 480
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(android.graphics.Color.WHITE)
+
+        val headerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            style = android.graphics.Paint.Style.FILL
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), 88f, headerPaint)
+
+        val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = 24f
+            isFakeBoldText = true
+        }
+        canvas.drawText("OmniKit Report • P$pageNumber", 22f, 40f, titlePaint)
+        val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(230, 255, 255, 255)
+            textSize = 18f
+        }
+        canvas.drawText(title, 22f, 68f, subPaint)
+
+        val linePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(215, 220, 232)
+            style = android.graphics.Paint.Style.FILL
+        }
+        val darkLinePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(160, 170, 190)
+            style = android.graphics.Paint.Style.FILL
+        }
+        for (row in 0 until 7) {
+            val y = 116f + row * 30f
+            val widthRatio = if (row % 3 == 2) 0.62f else 0.86f
+            canvas.drawRoundRect(
+                22f,
+                y,
+                22f + (w - 44f) * widthRatio,
+                y + 12f,
+                6f,
+                6f,
+                if (row == 0 || row == 4) darkLinePaint else linePaint
+            )
+        }
+
+        // Mini visual chart block at bottom of page
+        val cardPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(244, 246, 252)
+            style = android.graphics.Paint.Style.FILL
+        }
+        canvas.drawRoundRect(22f, 336f, w - 22f, 434f, 12f, 12f, cardPaint)
+        val barHeights = listOf(42f, 66f, 52f, 78f, 60f)
+        barHeights.forEachIndexed { idx, bh ->
+            val bx = 46f + idx * 54f
+            val hScaled = bh * (0.7f + (pageNumber % 3) * 0.14f)
+            canvas.drawRoundRect(bx, 420f - hScaled, bx + 30f, 420f, 6f, 6f, headerPaint)
+        }
+
+        val footerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(130, 138, 155)
+            textSize = 15f
+        }
+        canvas.drawText("Page $pageNumber of 4", w - 114f, h - 18f, footerPaint)
+        return bmp
+    }
+
+    @Test
+    fun capturePdfSplitPageSelector() {
+        val tool = ToolCatalog.byId.getValue("split_pdf")
+        val mockPages = listOf(
+            createSyntheticPdfPageBitmap(1, "Executive Summary", android.graphics.Color.rgb(103, 58, 183)),
+            createSyntheticPdfPageBitmap(2, "Draft Appendix (Remove)", android.graphics.Color.rgb(198, 40, 40)),
+            createSyntheticPdfPageBitmap(3, "Revenue Metrics", android.graphics.Color.rgb(0, 137, 123)),
+            createSyntheticPdfPageBitmap(4, "Sign-Off & Notes", android.graphics.Color.rgb(21, 101, 192))
+        )
+        renderAndSave("12_pdf_split_pages.png", ThemeMode.LIGHT) {
+            androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
+                androidx.compose.material3.Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier
+                            .fillMaxSize(0f)
+                    ) {}
+                }
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    com.omnikit.app.ui.tools.PdfToolWorkspace(
+                        tool = tool,
+                        droppedPayload = null,
+                        previewThumbnailsOverride = mockPages,
+                        initialRemovedPages = setOf(2)
+                    )
+                }
+            }
+        }
+    }
 }

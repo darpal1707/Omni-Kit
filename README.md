@@ -4,11 +4,11 @@ A 100% local, privacy-first native Android utility suite inspired by `jellykit.s
 
 ## Download Latest Release
 
-[![Download OmniKit APK](https://img.shields.io/badge/Download_APK-v1.0.0_(8.2_MB)-673AB7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
+[![Download OmniKit APK](https://img.shields.io/badge/Download_APK-v1.0.1_(8.2_MB)-673AB7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
 [![All Releases](https://img.shields.io/badge/GitHub-Releases-D81B60?style=for-the-badge&logo=github&logoColor=white)](https://github.com/darpal1707/Omni-Kit/releases/latest)
 
-- **Direct APK Download (Android 8.0+ / API 26+)**: [`OmniKit.apk` (v1.0.0 · 8.2 MB)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
-- **Release Notes**: [View Latest Release (`v1.0.0`) on GitHub](https://github.com/darpal1707/Omni-Kit/releases/latest)
+- **Direct APK Download (Android 8.0+ / API 26+)**: [`OmniKit.apk` (v1.0.1 · 8.2 MB)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
+- **Release Notes**: [View Latest Release (`v1.0.1`) on GitHub](https://github.com/darpal1707/Omni-Kit/releases/latest)
 
 ---
 
@@ -26,13 +26,17 @@ A 100% local, privacy-first native Android utility suite inspired by `jellykit.s
 
 ### Native On-Device Tool Workspaces
 
-| Gradient Generator | QR Code Generator | CSV Charts & Export |
+| Split PDF (Page Removal & Zoom) | Gradient Generator | QR Code Generator |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/06_design_gradient.png" width="240" alt="OmniKit Gradient Generator" /> | <img src="docs/screenshots/07_utility_qr_code.png" width="240" alt="OmniKit QR Code Generator" /> | <img src="docs/screenshots/08_data_csv_charts.png" width="240" alt="OmniKit CSV Charts and Export" /> |
+| <img src="docs/screenshots/12_pdf_split_pages.png" width="240" alt="OmniKit Split PDF Visual Page Selector" /> | <img src="docs/screenshots/06_design_gradient.png" width="240" alt="OmniKit Gradient Generator" /> | <img src="docs/screenshots/07_utility_qr_code.png" width="240" alt="OmniKit QR Code Generator" /> |
 
-| TOTP 2FA Generator | Diff Checker | Exported Chart + Data Report |
+| CSV Charts & Export | TOTP 2FA Generator | Diff Checker |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/09_security_totp.png" width="240" alt="OmniKit TOTP 2FA Generator" /> | <img src="docs/screenshots/10_dev_diff_checker.png" width="240" alt="OmniKit Diff Checker" /> | <img src="docs/screenshots/11_exported_chart_report_png.png" width="240" alt="OmniKit Exported Chart and Data Snapshot Report" /> |
+| <img src="docs/screenshots/08_data_csv_charts.png" width="240" alt="OmniKit CSV Charts and Export" /> | <img src="docs/screenshots/09_security_totp.png" width="240" alt="OmniKit TOTP 2FA Generator" /> | <img src="docs/screenshots/10_dev_diff_checker.png" width="240" alt="OmniKit Diff Checker" /> |
+
+| Exported Chart + Data Report |
+| :---: |
+| <img src="docs/screenshots/11_exported_chart_report_png.png" width="320" alt="OmniKit Exported Chart and Data Snapshot Report" /> |
 
 ---
 
@@ -40,6 +44,7 @@ A 100% local, privacy-first native Android utility suite inspired by `jellykit.s
 
 - **Zero `INTERNET` permission** — every image edit, PDF signature, CSV chart export, password, invoice, and media inspection runs strictly on-device.
 - **153+ native offline tools across 13 categories**: Images, PDF, Data, Developer, Text, Design, Career, Files, Utilities, Business, Social, Security, and Media.
+- **Visual Split PDF & Full-Screen Page Inspector (`v1.0.1`)**: Tap any rendered PDF page to expand into a high-resolution pinch-to-zoom full-screen viewer, remove or restore individual pages visually alongside quick range helpers, and export kept pages directly to PDF.
 - **Universal Drop & Android Share Receiver**: Pick any file, paste clipboard text, or share from another Android app to auto-detect type/magic bytes and launch matching tools.
 - **CSV Charts & Multi-Format Export**: Plot Bar or Line charts and export with a formatted input data snapshot to **Excel (`.xlsx` with native embedded OOXML charts)**, **PDF**, **PNG**, **SVG**, **standalone HTML**, **CSV**, and **JSON**.
 

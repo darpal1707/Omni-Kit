@@ -169,6 +169,12 @@ class OmniKitEnginesTest {
         assertEquals("OmniKit", String(FileEngine.extractZipEntry(zip, "hello.txt").getOrThrow()))
 
         assertEquals(setOf(1, 2, 3, 5), PdfEngine.parsePageRange("1-3, 5", 10))
+        assertEquals(listOf(1, 3, 5), PdfEngine.computeKeptPages(5, setOf(2, 4)))
+        assertEquals(emptyList<Int>(), PdfEngine.computeKeptPages(0, emptySet()))
+        assertEquals(listOf(1, 2, 3), PdfEngine.computeKeptPages(3, setOf(99)))
+        assertEquals("1-3, 5, 7-8", PdfEngine.formatPageRange(listOf(1, 2, 3, 5, 7, 8)))
+        assertEquals("4", PdfEngine.formatPageRange(listOf(4)))
+        assertEquals("", PdfEngine.formatPageRange(emptyList()))
 
         val srt = "1\n00:00:01,000 --> 00:00:02,500\nHi"
         val vtt = MediaEngine.srtToVtt(srt)

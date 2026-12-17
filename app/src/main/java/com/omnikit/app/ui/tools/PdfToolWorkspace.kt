@@ -9,12 +9,19 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,19 +30,31 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,14 +69,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.omnikit.app.engines.FileEngine
 import com.omnikit.app.engines.ImageEngine
 import com.omnikit.app.engines.PdfEngine
@@ -70,18 +94,23 @@ import com.omnikit.app.ui.components.ElasticPill
 import com.omnikit.app.ui.components.ExpressiveProcessingBanner
 import com.omnikit.app.ui.components.HoldToConfirmButton
 import com.omnikit.app.ui.components.MetricPill
+import com.omnikit.app.ui.components.MorphButtonState
+import com.omnikit.app.ui.components.MorphingProgressButton
 import com.omnikit.app.ui.components.SkeletonHandoffContainer
 import com.omnikit.app.ui.components.VelocityTiltScrubber
 import com.omnikit.app.util.FileExportHelper
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Composable
 fun PdfToolWorkspace(
     tool: ToolDefinition,
-    droppedPayload: DroppedPayload?
+    droppedPayload: DroppedPayload?,
+    previewThumbnailsOverride: List<Bitmap>? = null,
+    initialRemovedPages: Set<Int> = emptySet()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -93,13 +122,31 @@ fun PdfToolWorkspace(
         )
     }
     var selectedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var summary by remember { mutableStateOf<PdfSummary?>(null) }
-    var thumbnails by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var summary by remember {
+        mutableStateOf(
+            previewThumbnailsOverride?.let {
+                PdfSummary(pageCount = it.size, title = "Sample Document", author = "OmniKit", isEncrypted = false)
+            }
+        )
+    }
+    var thumbnails by remember { mutableStateOf(previewThumbnailsOverride ?: emptyList()) }
     var extractedText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
     var activeAction by remember { mutableStateOf(tool.mode) }
-    var pageRange by remember { mutableStateOf("1") }
+    var pageRange by remember {
+        mutableStateOf(
+            previewThumbnailsOverride?.let {
+                PdfEngine.formatPageRange(PdfEngine.computeKeptPages(it.size, initialRemovedPages))
+            } ?: "1"
+        )
+    }
+    var removedPages by remember { mutableStateOf(initialRemovedPages) }
+    var fullScreenPageIdx by remember { mutableStateOf<Int?>(null) }
+
+    var exportState by remember { mutableStateOf(MorphButtonState.IDLE) }
+    var exportProgress by remember { mutableFloatStateOf(0f) }
+
     var rotateDeg by remember { mutableIntStateOf(90) }
     var compressQuality by remember { mutableFloatStateOf(0.6f) }
     var watermarkText by remember { mutableStateOf("CONFIDENTIAL") }
@@ -111,7 +158,10 @@ fun PdfToolWorkspace(
     var activeStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
 
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        if (uris.isNotEmpty()) selectedPdfs = uris
+        if (uris.isNotEmpty()) {
+            selectedPdfs = uris
+            removedPages = emptySet()
+        }
     }
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) selectedImages = uris
@@ -121,16 +171,48 @@ fun PdfToolWorkspace(
         val first = selectedPdfs.firstOrNull() ?: return@LaunchedEffect
         busy = true
         withContext(Dispatchers.IO) {
-            PdfEngine.inspectPdf(context, first).onSuccess { summary = it }
-            PdfEngine.renderPageThumbnails(context, first, maxPages = 10, thumbWidth = 340)
+            PdfEngine.inspectPdf(context, first).onSuccess { info ->
+                summary = info
+                pageRange = if (info.pageCount > 1) "1-${info.pageCount}" else "1"
+            }
+            PdfEngine.renderPageThumbnails(context, first, maxPages = 60, thumbWidth = 360)
                 .onSuccess { thumbnails = it }
         }
         busy = false
     }
 
+    val totalPages = summary?.pageCount ?: thumbnails.size
+    val keptPages = remember(totalPages, removedPages) {
+        PdfEngine.computeKeptPages(totalPages, removedPages)
+    }
+    val keptRangeFormatted = remember(keptPages) { PdfEngine.formatPageRange(keptPages) }
+
+    fun togglePageRemoved(pageOneBased: Int) {
+        removedPages = if (pageOneBased in removedPages) {
+            removedPages - pageOneBased
+        } else {
+            removedPages + pageOneBased
+        }
+    }
+
     fun exportPdfBytes(bytes: ByteArray, fileName: String) {
         val file = FileExportHelper.exportFile(context, fileName, bytes)
         FileExportHelper.shareFile(context, file, "application/pdf")
+    }
+
+    // Full-screen high-res zoomable page inspector modal
+    fullScreenPageIdx?.let { activeIdx ->
+        if (activeIdx in thumbnails.indices) {
+            FullScreenPdfPageDialog(
+                pdfUri = selectedPdfs.firstOrNull(),
+                thumbnails = thumbnails,
+                currentIndex = activeIdx,
+                removedPages = removedPages,
+                onNavigatePage = { newIdx -> fullScreenPageIdx = newIdx.coerceIn(0, thumbnails.lastIndex) },
+                onToggleRemovePage = { pageNum -> togglePageRemoved(pageNum) },
+                onDismiss = { fullScreenPageIdx = null }
+            )
+        }
     }
 
     LazyColumn(
@@ -142,9 +224,9 @@ fun PdfToolWorkspace(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val modes = listOf(
                     "studio" to "Overview",
+                    "split" to "Split / Remove",
                     "merge" to "Merge",
                     "compress" to "Compress",
-                    "split" to "Extract",
                     "delete" to "Delete",
                     "rotate" to "Rotate",
                     "duplicate" to "Duplicate",
@@ -189,51 +271,61 @@ fun PdfToolWorkspace(
         summary?.let { info ->
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    MetricPill("Pages", "${info.pageCount}", Modifier.weight(1f))
+                    MetricPill("Keeping", "${keptPages.size} / ${info.pageCount}", Modifier.weight(1f))
                     MetricPill(
-                        "Security",
-                        if (info.isEncrypted) "Protected" else "Open",
+                        "Removed",
+                        "${removedPages.size} page(s)",
                         Modifier.weight(1f),
-                        accent = MaterialTheme.colorScheme.secondary
+                        accent = if (removedPages.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
                     )
                 }
             }
         }
 
+        // Interactive Page Previews with per-page Remove/Restore + Full-Screen Expand!
         if (thumbnails.isNotEmpty() || busy) {
             item {
-                Text("Page Previews (rendered locally)", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Page Previews", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Tap any page to inspect full screen, or remove individual pages below.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (removedPages.isNotEmpty()) {
+                        ElasticPill(
+                            label = "Keep All",
+                            icon = Icons.Rounded.RestartAlt,
+                            selected = false,
+                            onClick = { removedPages = emptySet() }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 SkeletonHandoffContainer(
                     isLoading = busy && thumbnails.isEmpty(),
-                    skeletonHeight = 188.dp,
+                    skeletonHeight = 230.dp,
                     cornerRadius = 18.dp
                 ) {
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         itemsIndexed(thumbnails) { idx, bmp ->
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = "Page ${idx + 1}",
-                                        modifier = Modifier
-                                            .width(120.dp)
-                                            .height(160.dp)
-                                            .clip(RoundedCornerShape(10.dp)),
-                                        contentScale = ContentScale.Fit
-                                    )
-                                    Text("Page ${idx + 1}", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
+                            val pageNum = idx + 1
+                            val isRemoved = pageNum in removedPages
+                            PdfSelectablePageCard(
+                                pageNum = pageNum,
+                                bitmap = bmp,
+                                isRemoved = isRemoved,
+                                onExpandFullScreen = { fullScreenPageIdx = idx },
+                                onToggleRemove = { togglePageRemoved(pageNum) }
+                            )
                         }
                     }
                 }
@@ -314,58 +406,158 @@ fun PdfToolWorkspace(
                         }
 
                         "split", "extract", "delete", "duplicate" -> {
+                            Text(
+                                text = if (activeAction == "duplicate") "Duplicate Specific Pages"
+                                else "Split & Individual Page Selection",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+
+                            if (activeAction != "duplicate" && totalPages > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (keptPages.isEmpty()) "All pages removed — restore at least 1 page to export"
+                                            else "Output will keep ${keptPages.size} of $totalPages page(s): $keptRangeFormatted",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        if (removedPages.isNotEmpty()) {
+                                            Text(
+                                                text = "Removed pages: ${PdfEngine.formatPageRange(removedPages)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             OutlinedTextField(
                                 value = pageRange,
                                 onValueChange = { pageRange = it },
-                                label = { Text("Page ranges (e.g. 1-3, 5)") },
+                                label = { Text("Quick range helper (e.g. 1-3, 5)") },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
                             )
-                            if (activeAction == "delete") {
-                                HoldToConfirmButton(
-                                    text = "Hold to Delete Pages & Export",
-                                    holdingText = "Deleting pages…",
-                                    confirmedText = "Exporting…",
-                                    icon = Icons.Rounded.Clear,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onConfirmed = {
-                                        if (selectedPdfs.isNotEmpty()) {
+
+                            if (activeAction != "duplicate" && totalPages > 0) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    ElasticButton(
+                                        text = "Keep Only Range",
+                                        tonal = true,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            val keep = PdfEngine.parsePageRange(pageRange, totalPages)
+                                            if (keep.isEmpty()) {
+                                                Toast.makeText(context, "Enter a valid range (1-$totalPages)", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                removedPages = (1..totalPages).filter { it !in keep }.toSet()
+                                            }
+                                        }
+                                    )
+                                    ElasticButton(
+                                        text = "Remove Range",
+                                        tonal = true,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            val rem = PdfEngine.parsePageRange(pageRange, totalPages)
+                                            if (rem.isEmpty()) {
+                                                Toast.makeText(context, "Enter a valid range (1-$totalPages)", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                removedPages = removedPages + rem
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            when (activeAction) {
+                                "duplicate" -> {
+                                    ElasticButton(
+                                        text = "Duplicate Pages & Export",
+                                        icon = Icons.Rounded.Share,
+                                        enabled = selectedPdfs.isNotEmpty(),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
                                             scope.launch {
                                                 busy = true
                                                 val res = withContext(Dispatchers.IO) {
-                                                    PdfEngine.extractOrDeletePages(context, selectedPdfs.first(), pageRange, deleteMode = true)
+                                                    PdfEngine.duplicatePages(context, selectedPdfs.first(), pageRange)
                                                 }
                                                 busy = false
-                                                res.onSuccess { exportPdfBytes(it, "omnikit_deleted.pdf") }
+                                                res.onSuccess { exportPdfBytes(it, "omnikit_duplicate.pdf") }
                                                     .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                             }
                                         }
-                                    }
-                                )
-                            } else {
-                                val label = if (activeAction == "duplicate") "Duplicate Pages & Export" else "Extract Pages & Export"
-                                ElasticButton(
-                                    text = label,
-                                    icon = Icons.Rounded.Share,
-                                    enabled = selectedPdfs.isNotEmpty(),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = {
-                                        scope.launch {
-                                            busy = true
-                                            val res = withContext(Dispatchers.IO) {
-                                                when (activeAction) {
-                                                    "duplicate" -> PdfEngine.duplicatePages(context, selectedPdfs.first(), pageRange)
-                                                    else -> PdfEngine.extractOrDeletePages(
-                                                        context, selectedPdfs.first(), pageRange, deleteMode = false
-                                                    )
+                                    )
+                                }
+
+                                "delete" -> {
+                                    HoldToConfirmButton(
+                                        text = if (removedPages.isNotEmpty()) "Hold to Export Without ${removedPages.size} Page(s)"
+                                        else "Hold to Delete Range & Export",
+                                        holdingText = "Building PDF…",
+                                        confirmedText = "Exporting…",
+                                        icon = Icons.Rounded.DeleteOutline,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onConfirmed = {
+                                            if (selectedPdfs.isNotEmpty()) {
+                                                scope.launch {
+                                                    busy = true
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        if (removedPages.isNotEmpty()) {
+                                                            PdfEngine.exportSelectedPages(context, selectedPdfs.first(), keptPages)
+                                                        } else {
+                                                            PdfEngine.extractOrDeletePages(context, selectedPdfs.first(), pageRange, deleteMode = true)
+                                                        }
+                                                    }
+                                                    busy = false
+                                                    res.onSuccess { exportPdfBytes(it, "omnikit_trimmed.pdf") }
+                                                        .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                                 }
                                             }
-                                            busy = false
-                                            res.onSuccess { exportPdfBytes(it, "omnikit_${activeAction}.pdf") }
-                                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                         }
-                                    }
-                                )
+                                    )
+                                }
+
+                                else -> {
+                                    MorphingProgressButton(
+                                        text = if (keptPages.isNotEmpty()) "Export ${keptPages.size} Kept Page(s) as PDF"
+                                        else "Export Split PDF",
+                                        icon = Icons.Rounded.Share,
+                                        state = exportState,
+                                        progress = exportProgress,
+                                        enabled = selectedPdfs.isNotEmpty() && keptPages.isNotEmpty(),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            scope.launch {
+                                                exportState = MorphButtonState.RUNNING
+                                                exportProgress = 0.35f
+                                                val res = withContext(Dispatchers.IO) {
+                                                    PdfEngine.exportSelectedPages(context, selectedPdfs.first(), keptPages)
+                                                }
+                                                exportProgress = 0.95f
+                                                res.onSuccess { bytes ->
+                                                    exportProgress = 1f
+                                                    exportState = MorphButtonState.DONE
+                                                    exportPdfBytes(bytes, "omnikit_split.pdf")
+                                                }.onFailure {
+                                                    exportState = MorphButtonState.IDLE
+                                                    Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
+                                                }
+                                                delay(700)
+                                                exportState = MorphButtonState.IDLE
+                                                exportProgress = 0f
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
 
@@ -592,12 +784,332 @@ fun PdfToolWorkspace(
 
                         else -> {
                             Text(
-                                "Pick a PDF above to inspect pages, or switch tabs above to Merge, Compress, Split, Sign, Watermark, Extract Text, Protect, or Unlock.",
+                                "Pick a PDF above to inspect any page full screen, remove individual pages, or switch tabs to Merge, Compress, Split, Sign, Watermark, Extract Text, Protect, or Unlock.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactive PDF Page Card with one-tap Full-Screen Expand and individual Remove / Restore toggle.
+ */
+@Composable
+private fun PdfSelectablePageCard(
+    pageNum: Int,
+    bitmap: Bitmap,
+    isRemoved: Boolean,
+    onExpandFullScreen: () -> Unit,
+    onToggleRemove: () -> Unit
+) {
+    val cardAlpha by animateFloatAsState(
+        targetValue = if (isRemoved) 0.42f else 1f,
+        animationSpec = spring(stiffness = 380f),
+        label = "pdfPageAlpha"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isRemoved) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        label = "pdfPageBorder"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (isRemoved) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(if (isRemoved) 1.5.dp else 1.dp, borderColor),
+        modifier = Modifier.width(142.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(172.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(androidx.compose.ui.graphics.Color.White)
+                    .clickable(onClick = onExpandFullScreen)
+            ) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Page $pageNum — tap to expand full screen",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(cardAlpha),
+                    contentScale = ContentScale.Fit
+                )
+
+                // Top-right Full-Screen Expand icon pill
+                Surface(
+                    shape = CircleShape,
+                    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.62f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(28.dp)
+                        .clickable(onClick = onExpandFullScreen)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = "Expand page $pageNum full screen",
+                            tint = androidx.compose.ui.graphics.Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                // Centered REMOVED pill badge when page is excluded
+                if (isRemoved) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.align(Alignment.Center)
+                    ) {
+                        Text(
+                            text = "REMOVED",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onError,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Page $pageNum",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isRemoved) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = if (isRemoved) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onToggleRemove)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isRemoved) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.DeleteOutline,
+                            contentDescription = if (isRemoved) "Restore page $pageNum" else "Remove page $pageNum",
+                            tint = if (isRemoved) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (isRemoved) "Undo" else "Remove",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isRemoved) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-Screen Pinch-to-Zoom & Pan PDF Page Inspector with Previous/Next navigation and in-viewer Remove/Restore.
+ */
+@Composable
+private fun FullScreenPdfPageDialog(
+    pdfUri: Uri?,
+    thumbnails: List<Bitmap>,
+    currentIndex: Int,
+    removedPages: Set<Int>,
+    onNavigatePage: (Int) -> Unit,
+    onToggleRemovePage: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val pageNum = currentIndex + 1
+    val isRemoved = pageNum in removedPages
+    val fallbackThumb = thumbnails.getOrNull(currentIndex)
+
+    var hiResBitmap by remember(currentIndex, pdfUri) { mutableStateOf<Bitmap?>(null) }
+    var loadingHiRes by remember(currentIndex, pdfUri) { mutableStateOf(pdfUri != null) }
+    var zoom by remember(currentIndex) { mutableFloatStateOf(1f) }
+    var pan by remember(currentIndex) { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(currentIndex, pdfUri) {
+        if (pdfUri == null) {
+            hiResBitmap = fallbackThumb
+            loadingHiRes = false
+            return@LaunchedEffect
+        }
+        loadingHiRes = true
+        hiResBitmap = withContext(Dispatchers.IO) {
+            PdfEngine.renderSinglePageHighRes(context, pdfUri, currentIndex, targetWidth = 1600)
+                .getOrDefault(fallbackThumb)
+        }
+        loadingHiRes = false
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color(0xF2100D16))
+                .statusBarsPadding()
+        ) {
+            // Top bar: Page title, Zoom presets, Close
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "Page $pageNum of ${thumbnails.size}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = androidx.compose.ui.graphics.Color.White
+                    )
+                    Text(
+                        text = if (loadingHiRes) "Sharpening high-res render…" else "Pinch to zoom (${"%.1f".format(zoom)}×)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f)
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ElasticPill(
+                        label = if (zoom > 1.1f) "Reset 1×" else "Zoom 2×",
+                        icon = Icons.Rounded.ZoomIn,
+                        selected = zoom > 1.1f,
+                        onClick = {
+                            if (zoom > 1.1f) {
+                                zoom = 1f; pan = Offset.Zero
+                            } else {
+                                zoom = 2.2f
+                            }
+                        }
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close full screen",
+                            tint = androidx.compose.ui.graphics.Color.White
+                        )
+                    }
+                }
+            }
+
+            // Zoomable & Pannable Full-Screen Page Canvas
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .pointerInput(currentIndex) {
+                        detectTransformGestures { _, panChange, zoomChange, _ ->
+                            val newZoom = (zoom * zoomChange).coerceIn(1f, 4f)
+                            zoom = newZoom
+                            pan = if (newZoom <= 1.02f) Offset.Zero
+                            else Offset(
+                                (pan.x + panChange.x).coerceIn(-600f * newZoom, 600f * newZoom),
+                                (pan.y + panChange.y).coerceIn(-800f * newZoom, 800f * newZoom)
+                            )
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                val activeBmp = hiResBitmap ?: fallbackThumb
+                if (activeBmp != null) {
+                    Image(
+                        bitmap = activeBmp.asImageBitmap(),
+                        contentDescription = "Full screen PDF page $pageNum",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = zoom
+                                scaleY = zoom
+                                translationX = pan.x
+                                translationY = pan.y
+                            },
+                        contentScale = ContentScale.Fit
+                    )
+                }
+                if (isRemoved) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+                    ) {
+                        Text(
+                            text = "MARKED FOR REMOVAL",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onError,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            // Bottom bar: Prev | Remove / Restore Page | Next
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                IconButton(
+                    onClick = { onNavigatePage(currentIndex - 1) },
+                    enabled = currentIndex > 0
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = "Previous page",
+                        tint = if (currentIndex > 0) androidx.compose.ui.graphics.Color.White
+                        else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f),
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+
+                ElasticButton(
+                    text = if (isRemoved) "Restore Page $pageNum" else "Remove Page $pageNum",
+                    icon = if (isRemoved) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.DeleteOutline,
+                    tonal = isRemoved,
+                    onClick = { onToggleRemovePage(pageNum) }
+                )
+
+                IconButton(
+                    onClick = { onNavigatePage(currentIndex + 1) },
+                    enabled = currentIndex < thumbnails.lastIndex
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "Next page",
+                        tint = if (currentIndex < thumbnails.lastIndex) androidx.compose.ui.graphics.Color.White
+                        else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f),
+                        modifier = Modifier.size(32.dp)
+                    )
                 }
             }
         }
