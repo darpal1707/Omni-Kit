@@ -12,6 +12,7 @@ captures/
 
 # Compiled APKs & bundles
 *.apk
+!releases/*.apk
 *.ap_
 *.aab
 
