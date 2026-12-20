@@ -398,11 +398,19 @@ fun PdfToolWorkspace(
                                 onClick = {
                                     scope.launch {
                                         busy = true
+                                        val sourceUri = selectedPdfs.first()
+                                        val originalName = FileExportHelper.resolveDisplayName(context, sourceUri)
+                                            ?: droppedPayload?.takeIf { it.uriString == sourceUri.toString() }?.fileName
+                                        val outputName = FileExportHelper.buildSuffixedFileName(
+                                            originalName = originalName,
+                                            suffix = "compressed",
+                                            extension = "pdf"
+                                        )
                                         val res = withContext(Dispatchers.IO) {
-                                            PdfEngine.compressPdf(context, selectedPdfs.first(), compressQuality)
+                                            PdfEngine.compressPdf(context, sourceUri, compressQuality)
                                         }
                                         busy = false
-                                        res.onSuccess { exportPdfBytes(it, "omnikit_compressed.pdf") }
+                                        res.onSuccess { exportPdfBytes(it, outputName) }
                                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                     }
                                 }

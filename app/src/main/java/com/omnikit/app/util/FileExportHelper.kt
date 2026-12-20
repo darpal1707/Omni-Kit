@@ -27,10 +27,66 @@ object FileExportHelper {
 
     fun exportFile(context: Context, fileName: String, bytes: ByteArray): File {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val safeName = sanitizeFileName(fileName)
         val out = File(dir, safeName)
         out.writeBytes(bytes)
         return out
+    }
+
+    fun sanitizeFileName(fileName: String, fallback: String = "export"): String {
+        val cleaned = fileName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .substringAfterLast(':')
+            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+            .trim()
+            .trimStart('.')
+        return cleaned.ifBlank { fallback }
+    }
+
+    /**
+     * Builds `[originalname]_[suffix].[extension]`, preserving the original filename stem.
+     */
+    fun buildSuffixedFileName(
+        originalName: String?,
+        suffix: String,
+        extension: String,
+        fallbackBase: String = "document"
+    ): String {
+        val ext = extension.trimStart('.').ifBlank { "pdf" }
+        val raw = originalName
+            ?.substringAfterLast('/')
+            ?.substringAfterLast('\\')
+            ?.substringAfterLast(':')
+            ?.trim()
+            .orEmpty()
+        val stem = if (raw.isBlank()) {
+            fallbackBase
+        } else {
+            val dotIdx = raw.lastIndexOf('.')
+            val withoutExt = if (dotIdx > 0) raw.substring(0, dotIdx) else raw
+            sanitizeFileName(withoutExt, fallbackBase)
+        }
+        return "${stem}_${suffix}.$ext"
+    }
+
+    fun resolveDisplayName(context: Context, uri: Uri): String? {
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0) {
+                        val value = cursor.getString(nameIdx)?.trim()
+                        if (!value.isNullOrBlank()) return value
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment
+            ?.substringAfterLast('/')
+            ?.substringAfterLast(':')
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
     }
 
     fun shareFile(context: Context, file: File, mimeType: String) {

@@ -333,4 +333,28 @@ class OmniKitEnginesTest {
         )
         assertEquals(listOf("", "", "", "DRAFT"), watermarked.map { it.wm })
     }
+
+    @Test
+    fun compressedPdfPreservesOriginalNameWithSuffix() {
+        assertEquals(
+            "Quarterly Report_compressed.pdf",
+            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("Quarterly Report.pdf", "compressed", "pdf")
+        )
+        assertEquals(
+            "INVOICE-2026_compressed.pdf",
+            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("INVOICE-2026.PDF", "compressed", "pdf")
+        )
+        assertEquals(
+            "archive.v2_compressed.pdf",
+            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("archive.v2.pdf", "compressed", "pdf")
+        )
+        assertEquals(
+            "Contract Final_compressed.pdf",
+            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("primary:Download/Contract Final.pdf", "compressed", "pdf")
+        )
+        assertEquals(
+            "document_compressed.pdf",
+            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName(null, "compressed", "pdf")
+        )
+    }
 }
