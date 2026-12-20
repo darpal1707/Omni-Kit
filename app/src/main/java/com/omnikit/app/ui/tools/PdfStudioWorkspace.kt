@@ -242,6 +242,21 @@ fun PdfStudioWorkspace(
         selectedIds = if (uid in validSelectedIds) validSelectedIds - uid else validSelectedIds + uid
     }
 
+    fun studioOutputName(targetPages: List<PdfStudioPage>, suffix: String): String {
+        val firstSourceName = targetPages.firstNotNullOfOrNull { page ->
+            when (val src = page.source) {
+                is PdfStudioPageSource.FromPdf -> src.docName
+                is PdfStudioPageSource.FromImage -> src.imageName
+                PdfStudioPageSource.Blank -> null
+            }
+        } ?: documents.firstOrNull()?.name
+        return FileExportHelper.buildSuffixedFileName(
+            originalName = firstSourceName,
+            suffix = suffix,
+            extension = "pdf"
+        )
+    }
+
     fun exportPagesList(targetPages: List<PdfStudioPage>, fileName: String, animateButton: Boolean = false) {
         if (targetPages.isEmpty()) return
         scope.launch {
@@ -569,7 +584,7 @@ fun PdfStudioWorkspace(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 val selectedOnly = pages.filter { it.uid in validSelectedIds }
-                                exportPagesList(selectedOnly, "omnikit_extracted_pages.pdf")
+                                exportPagesList(selectedOnly, studioOutputName(selectedOnly, "extracted"))
                             }
                         )
 
@@ -756,7 +771,7 @@ fun PdfStudioWorkspace(
                     enabled = pages.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
-                        exportPagesList(pages, "omnikit_studio.pdf", animateButton = true)
+                        exportPagesList(pages, studioOutputName(pages, "edited"), animateButton = true)
                     }
                 )
             }

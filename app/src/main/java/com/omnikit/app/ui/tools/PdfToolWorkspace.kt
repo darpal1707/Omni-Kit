@@ -199,6 +199,18 @@ fun PdfToolWorkspace(
         }
     }
 
+    fun outputNameFor(sourceUri: Uri?, suffix: String, extension: String = "pdf"): String {
+        val originalName = sourceUri?.let { uri ->
+            FileExportHelper.resolveDisplayName(context, uri)
+                ?: droppedPayload?.takeIf { it.uriString == uri.toString() }?.fileName
+        }
+        return FileExportHelper.buildSuffixedFileName(
+            originalName = originalName,
+            suffix = suffix,
+            extension = extension
+        )
+    }
+
     fun exportPdfBytes(bytes: ByteArray, fileName: String) {
         val file = FileExportHelper.exportFile(context, fileName, bytes)
         FileExportHelper.shareFile(context, file, "application/pdf")
@@ -356,7 +368,7 @@ fun PdfToolWorkspace(
                                         busy = true
                                         val res = withContext(Dispatchers.IO) { PdfEngine.mergePdfs(context, selectedPdfs) }
                                         busy = false
-                                        res.onSuccess { exportPdfBytes(it, "omnikit_merged.pdf") }
+                                        res.onSuccess { exportPdfBytes(it, outputNameFor(selectedPdfs.firstOrNull(), "merged")) }
                                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                     }
                                 }
@@ -375,7 +387,7 @@ fun PdfToolWorkspace(
                                         busy = true
                                         val res = withContext(Dispatchers.IO) { PdfEngine.imagesToPdf(context, selectedImages) }
                                         busy = false
-                                        res.onSuccess { exportPdfBytes(it, "omnikit_images.pdf") }
+                                        res.onSuccess { exportPdfBytes(it, outputNameFor(selectedImages.firstOrNull(), "images")) }
                                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                     }
                                 }
@@ -399,13 +411,7 @@ fun PdfToolWorkspace(
                                     scope.launch {
                                         busy = true
                                         val sourceUri = selectedPdfs.first()
-                                        val originalName = FileExportHelper.resolveDisplayName(context, sourceUri)
-                                            ?: droppedPayload?.takeIf { it.uriString == sourceUri.toString() }?.fileName
-                                        val outputName = FileExportHelper.buildSuffixedFileName(
-                                            originalName = originalName,
-                                            suffix = "compressed",
-                                            extension = "pdf"
-                                        )
+                                        val outputName = outputNameFor(sourceUri, "compressed")
                                         val res = withContext(Dispatchers.IO) {
                                             PdfEngine.compressPdf(context, sourceUri, compressQuality)
                                         }
@@ -499,11 +505,12 @@ fun PdfToolWorkspace(
                                         onClick = {
                                             scope.launch {
                                                 busy = true
+                                                val sourceUri = selectedPdfs.first()
                                                 val res = withContext(Dispatchers.IO) {
-                                                    PdfEngine.duplicatePages(context, selectedPdfs.first(), pageRange)
+                                                    PdfEngine.duplicatePages(context, sourceUri, pageRange)
                                                 }
                                                 busy = false
-                                                res.onSuccess { exportPdfBytes(it, "omnikit_duplicate.pdf") }
+                                                res.onSuccess { exportPdfBytes(it, outputNameFor(sourceUri, "duplicated")) }
                                                     .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                             }
                                         }
@@ -522,15 +529,16 @@ fun PdfToolWorkspace(
                                             if (selectedPdfs.isNotEmpty()) {
                                                 scope.launch {
                                                     busy = true
+                                                    val sourceUri = selectedPdfs.first()
                                                     val res = withContext(Dispatchers.IO) {
                                                         if (removedPages.isNotEmpty()) {
-                                                            PdfEngine.exportSelectedPages(context, selectedPdfs.first(), keptPages)
+                                                            PdfEngine.exportSelectedPages(context, sourceUri, keptPages)
                                                         } else {
-                                                            PdfEngine.extractOrDeletePages(context, selectedPdfs.first(), pageRange, deleteMode = true)
+                                                            PdfEngine.extractOrDeletePages(context, sourceUri, pageRange, deleteMode = true)
                                                         }
                                                     }
                                                     busy = false
-                                                    res.onSuccess { exportPdfBytes(it, "omnikit_trimmed.pdf") }
+                                                    res.onSuccess { exportPdfBytes(it, outputNameFor(sourceUri, "trimmed")) }
                                                         .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                                 }
                                             }
@@ -551,14 +559,16 @@ fun PdfToolWorkspace(
                                             scope.launch {
                                                 exportState = MorphButtonState.RUNNING
                                                 exportProgress = 0.35f
+                                                val sourceUri = selectedPdfs.first()
+                                                val suffix = if (activeAction == "extract") "extracted" else "split"
                                                 val res = withContext(Dispatchers.IO) {
-                                                    PdfEngine.exportSelectedPages(context, selectedPdfs.first(), keptPages)
+                                                    PdfEngine.exportSelectedPages(context, sourceUri, keptPages)
                                                 }
                                                 exportProgress = 0.95f
                                                 res.onSuccess { bytes ->
                                                     exportProgress = 1f
                                                     exportState = MorphButtonState.DONE
-                                                    exportPdfBytes(bytes, "omnikit_split.pdf")
+                                                    exportPdfBytes(bytes, outputNameFor(sourceUri, suffix))
                                                 }.onFailure {
                                                     exportState = MorphButtonState.IDLE
                                                     Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
@@ -594,11 +604,12 @@ fun PdfToolWorkspace(
                                 onClick = {
                                     scope.launch {
                                         busy = true
+                                        val sourceUri = selectedPdfs.first()
                                         val res = withContext(Dispatchers.IO) {
-                                            PdfEngine.rotatePages(context, selectedPdfs.first(), rotateDeg, pageRange)
+                                            PdfEngine.rotatePages(context, sourceUri, rotateDeg, pageRange)
                                         }
                                         busy = false
-                                        res.onSuccess { exportPdfBytes(it, "omnikit_rotated.pdf") }
+                                        res.onSuccess { exportPdfBytes(it, outputNameFor(sourceUri, "rotated")) }
                                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                     }
                                 }
@@ -664,13 +675,14 @@ fun PdfToolWorkspace(
                                 onClick = {
                                     scope.launch {
                                         busy = true
+                                        val sourceUri = selectedPdfs.first()
                                         val sigBmp = renderSignatureBitmap(strokes.toList())
                                         val pIdx = (signPage.toIntOrNull() ?: 1) - 1
                                         val res = withContext(Dispatchers.IO) {
-                                            PdfEngine.stampSignatureOnPdf(context, selectedPdfs.first(), sigBmp, pIdx)
+                                            PdfEngine.stampSignatureOnPdf(context, sourceUri, sigBmp, pIdx)
                                         }
                                         busy = false
-                                        res.onSuccess { exportPdfBytes(it, "omnikit_signed.pdf") }
+                                        res.onSuccess { exportPdfBytes(it, outputNameFor(sourceUri, "signed")) }
                                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                     }
                                 }
@@ -697,16 +709,18 @@ fun PdfToolWorkspace(
                                 onClick = {
                                     scope.launch {
                                         busy = true
+                                        val sourceUri = selectedPdfs.first()
+                                        val suffix = if (activeAction == "watermark") "watermarked" else "numbered"
                                         val res = withContext(Dispatchers.IO) {
                                             PdfEngine.addWatermarkOrPageNumbers(
                                                 context,
-                                                selectedPdfs.first(),
+                                                sourceUri,
                                                 watermarkText = if (activeAction == "watermark") watermarkText else "",
                                                 addPageNumbers = activeAction == "page_numbers"
                                             )
                                         }
                                         busy = false
-                                        res.onSuccess { exportPdfBytes(it, "omnikit_${activeAction}.pdf") }
+                                        res.onSuccess { exportPdfBytes(it, outputNameFor(sourceUri, suffix)) }
                                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                     }
                                 }
@@ -723,15 +737,20 @@ fun PdfToolWorkspace(
                                 onClick = {
                                     scope.launch {
                                         busy = true
+                                        val sourceUri = selectedPdfs.first()
                                         val res = withContext(Dispatchers.IO) {
-                                            PdfEngine.renderPageThumbnails(context, selectedPdfs.first(), maxPages = 30, thumbWidth = 1240)
+                                            PdfEngine.renderPageThumbnails(context, sourceUri, maxPages = 30, thumbWidth = 1240)
                                         }
                                         res.onSuccess { pages ->
                                             val entries = pages.mapIndexed { idx, bmp ->
                                                 "page_${idx + 1}.png" to ImageEngine.compressBitmap(bmp, "PNG", 100).first
                                             }
                                             val zip = FileEngine.createZip(entries)
-                                            val file = FileExportHelper.exportFile(context, "omnikit_pdf_pages.zip", zip)
+                                            val file = FileExportHelper.exportFile(
+                                                context,
+                                                outputNameFor(sourceUri, "pages", "zip"),
+                                                zip
+                                            )
                                             FileExportHelper.shareFile(context, file, "application/zip")
                                         }.onFailure {
                                             Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
@@ -782,12 +801,14 @@ fun PdfToolWorkspace(
                                 onClick = {
                                     scope.launch {
                                         busy = true
+                                        val sourceUri = selectedPdfs.first()
+                                        val suffix = if (activeAction == "protect") "protected" else "unlocked"
                                         val res = withContext(Dispatchers.IO) {
-                                            if (activeAction == "protect") PdfEngine.protectPdf(context, selectedPdfs.first(), password)
-                                            else PdfEngine.unlockPdf(context, selectedPdfs.first(), password)
+                                            if (activeAction == "protect") PdfEngine.protectPdf(context, sourceUri, password)
+                                            else PdfEngine.unlockPdf(context, sourceUri, password)
                                         }
                                         busy = false
-                                        res.onSuccess { exportPdfBytes(it, "omnikit_${activeAction}.pdf") }
+                                        res.onSuccess { exportPdfBytes(it, outputNameFor(sourceUri, suffix)) }
                                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                     }
                                 }

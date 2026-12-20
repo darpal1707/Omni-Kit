@@ -335,7 +335,7 @@ class OmniKitEnginesTest {
     }
 
     @Test
-    fun compressedPdfPreservesOriginalNameWithSuffix() {
+    fun pdfExportsPreserveOriginalNameWithActionSuffix() {
         assertEquals(
             "Quarterly Report_compressed.pdf",
             com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("Quarterly Report.pdf", "compressed", "pdf")
@@ -345,12 +345,24 @@ class OmniKitEnginesTest {
             com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("INVOICE-2026.PDF", "compressed", "pdf")
         )
         assertEquals(
-            "archive.v2_compressed.pdf",
-            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("archive.v2.pdf", "compressed", "pdf")
+            "archive.v2_split.pdf",
+            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("archive.v2.pdf", "split", "pdf")
         )
         assertEquals(
-            "Contract Final_compressed.pdf",
-            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("primary:Download/Contract Final.pdf", "compressed", "pdf")
+            "Contract Final_signed.pdf",
+            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("primary:Download/Contract Final.pdf", "signed", "pdf")
+        )
+        assertEquals(
+            "Slides_rotated.pdf",
+            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("Slides.pdf", "rotated", "pdf")
+        )
+        assertEquals(
+            "Slides_watermarked.pdf",
+            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("Slides.pdf", "watermarked", "pdf")
+        )
+        assertEquals(
+            "Slides_pages.zip",
+            com.omnikit.app.util.FileExportHelper.buildSuffixedFileName("Slides.pdf", "pages", "zip")
         )
         assertEquals(
             "document_compressed.pdf",
