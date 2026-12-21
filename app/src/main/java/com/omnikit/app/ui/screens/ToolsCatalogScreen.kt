@@ -1,5 +1,13 @@
 package com.omnikit.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +48,7 @@ import com.omnikit.app.ui.components.ElasticCard
 import com.omnikit.app.ui.components.ElasticPill
 import com.omnikit.app.ui.components.ExpandableSearchPill
 import com.omnikit.app.ui.components.FavoriteStarButton
+import com.omnikit.app.ui.components.RollingTickerText
 
 @Composable
 fun ToolsCatalogScreen(
@@ -73,10 +82,19 @@ fun ToolsCatalogScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 if (!searchExpanded) {
-                    Text(
-                        text = selectedCategory?.title ?: "All Tools",
-                        style = MaterialTheme.typography.headlineLarge
-                    )
+                    AnimatedContent(
+                        targetState = selectedCategory?.title ?: "All Tools",
+                        transitionSpec = {
+                            (slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(200))) togetherWith
+                                (slideOutVertically(tween(160)) { -it / 3 } + fadeOut(tween(140)))
+                        },
+                        label = "catalogTitle"
+                    ) { heading ->
+                        Text(
+                            text = heading,
+                            style = MaterialTheme.typography.headlineLarge
+                        )
+                    }
                 }
                 ExpandableSearchPill(
                     query = query,
@@ -116,7 +134,7 @@ fun ToolsCatalogScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                Text(
+                RollingTickerText(
                     text = "${results.size} tools available offline",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -129,7 +147,12 @@ fun ToolsCatalogScreen(
                     tool = tool,
                     isFavorite = tool.id in favorites,
                     onOpen = { onOpenTool(tool) },
-                    onToggleFavorite = { onToggleFavorite(tool.id) }
+                    onToggleFavorite = { onToggleFavorite(tool.id) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(200),
+                        placementSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+                        fadeOutSpec = tween(160)
+                    )
                 )
             }
         }
@@ -141,10 +164,12 @@ fun ToolListRow(
     tool: ToolDefinition,
     isFavorite: Boolean,
     onOpen: () -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     ElasticCard(
         onClick = onOpen,
+        modifier = modifier,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         borderColor = tool.category.accent.copy(alpha = 0.18f),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)

@@ -1,5 +1,16 @@
 package com.omnikit.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,8 +52,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +71,7 @@ import com.omnikit.app.ui.components.FavoriteStarButton
 import com.omnikit.app.ui.components.OriginAwareMenuButton
 import com.omnikit.app.ui.components.OriginMenuItem
 import com.omnikit.app.ui.components.SectionHeader
+import com.omnikit.app.ui.components.StaggeredEntrance
 import com.omnikit.app.ui.components.UniversalDropZoneCard
 import com.omnikit.app.ui.components.VelocityTiltBadge
 import com.omnikit.app.util.FileExportHelper
@@ -79,6 +94,26 @@ fun HomeScreen(
     val quickMatches = remember(quickQuery) {
         if (quickQuery.isBlank()) emptyList() else ToolCatalog.search(quickQuery).take(5)
     }
+
+    val ambientTransition = rememberInfiniteTransition(label = "homeAmbient")
+    val iconFloatAngle by ambientTransition.animateFloat(
+        initialValue = -5f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "brandSparkleAngle"
+    )
+    val heroGlowShift by ambientTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(4200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "heroGlowShift"
+    )
 
     LazyColumn(
         modifier = Modifier
@@ -116,7 +151,9 @@ fun HomeScreen(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = "OmniKit",
                             tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer { rotationZ = iconFloatAngle }
                         )
                     }
                     Column {
@@ -178,7 +215,11 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                if (quickMatches.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = quickMatches.isNotEmpty(),
+                    enter = expandVertically() + fadeIn(tween(180)),
+                    exit = shrinkVertically() + fadeOut(tween(140))
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         quickMatches.forEach { tool ->
                             ToolListRow(
@@ -193,72 +234,95 @@ fun HomeScreen(
             }
         }
 
-        // Expressive Hero Card
+        // Expressive Hero Card with subtle drifting specular glow & staggered entrance
         item {
-            Surface(
-                shape = RoundedCornerShape(30.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            StaggeredEntrance(index = 0) {
+                val glowPrimary = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                val glowSecondary = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f)
+                Surface(
+                    shape = RoundedCornerShape(30.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                val cx = size.width * (0.25f + 0.55f * heroGlowShift)
+                                val cy = size.height * (0.2f + 0.35f * (1f - heroGlowShift))
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(glowPrimary, glowSecondary, Color.Transparent),
+                                        center = Offset(cx, cy),
+                                        radius = size.maxDimension * 0.65f
+                                    ),
+                                    center = Offset(cx, cy),
+                                    radius = size.maxDimension * 0.65f
+                                )
+                            }
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "NO ACCOUNT · ZERO INTERNET PERMISSION",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        Text(
+                            text = "Everything you need.\nRight on your device.",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = "NO ACCOUNT · ZERO INTERNET PERMISSION",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.ExtraBold
+                            text = "Images, PDFs, Data, Code, Design, Invoices, Security & Media — all processed locally with elastic Material 3 Expressive UI.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
                     }
-                    Text(
-                        text = "Everything you need.\nRight on your device.",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        text = "Images, PDFs, Data, Code, Design, Invoices, Security & Media — all processed locally with elastic Material 3 Expressive UI.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                    )
                 }
             }
         }
 
         // Universal Drop Zone
         item {
-            UniversalDropZoneCard(
-                title = "Drop anything",
-                subtitle = "We'll figure out what it is and match the right tools.",
-                onPickFile = onPickUniversalFile,
-                onPasteClipboard = onPasteClipboard
-            )
+            StaggeredEntrance(index = 1) {
+                UniversalDropZoneCard(
+                    title = "Drop anything",
+                    subtitle = "We'll figure out what it is and match the right tools.",
+                    onPickFile = onPickUniversalFile,
+                    onPasteClipboard = onPasteClipboard
+                )
+            }
         }
 
         // Quick Actions
         item {
-            SectionHeader(title = "Quick actions", subtitle = "Jump straight into everyday workflows")
-            Spacer(Modifier.height(10.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ToolCatalog.quickActions, key = { it.id }) { tool ->
-                    ElasticPill(
-                        label = tool.name,
-                        selected = false,
-                        icon = tool.category.icon,
-                        accentColor = tool.category.accent,
-                        onClick = { onOpenTool(tool) }
-                    )
+            StaggeredEntrance(index = 2) {
+                Column {
+                    SectionHeader(title = "Quick actions", subtitle = "Jump straight into everyday workflows")
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(ToolCatalog.quickActions, key = { it.id }) { tool ->
+                            ElasticPill(
+                                label = tool.name,
+                                selected = false,
+                                icon = tool.category.icon,
+                                accentColor = tool.category.accent,
+                                onClick = { onOpenTool(tool) }
+                            )
+                        }
+                    }
                 }
             }
         }

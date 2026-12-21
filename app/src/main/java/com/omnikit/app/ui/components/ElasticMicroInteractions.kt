@@ -865,7 +865,7 @@ fun MorphingProgressButton(
                 ) {
                     val fg = if (enabled || state == MorphButtonState.DONE) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     if (state == MorphButtonState.DONE) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, tint = fg, modifier = Modifier.size(19.dp))
+                        AnimatedStrokeCheckmark(visible = true, tint = fg, size = 19.dp)
                         Text("Completed!", style = MaterialTheme.typography.labelLarge, color = fg)
                     } else {
                         if (icon != null) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
@@ -874,6 +874,10 @@ fun MorphingProgressButton(
                 }
             }
         }
+        ExportSuccessBurst(
+            trigger = state == MorphButtonState.DONE,
+            modifier = Modifier.matchParentSize()
+        )
     }
 }
 

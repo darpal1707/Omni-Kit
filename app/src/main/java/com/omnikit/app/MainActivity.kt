@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -155,12 +156,63 @@ private fun OmniKitRootApp(viewModel: OmniKitViewModel) {
         }
     }
 
+    val dockRouteOrder = remember { MainDockDestinations.map { it.route } }
+
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
             startDestination = "home",
-            enterTransition = { fadeIn(tween(220)) },
-            exitTransition = { fadeOut(tween(180)) }
+            enterTransition = {
+                val fromIdx = dockRouteOrder.indexOf(initialState.destination.route)
+                val toIdx = dockRouteOrder.indexOf(targetState.destination.route)
+                if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                    val dir = if (toIdx > fromIdx) {
+                        AnimatedContentTransitionScope.SlideDirection.Start
+                    } else {
+                        AnimatedContentTransitionScope.SlideDirection.End
+                    }
+                    slideIntoContainer(
+                        towards = dir,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = 280,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing
+                        ),
+                        initialOffset = { (it * 0.14f).toInt() }
+                    ) + fadeIn(tween(220))
+                } else {
+                    fadeIn(tween(220)) + androidx.compose.animation.scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    )
+                }
+            },
+            exitTransition = {
+                val fromIdx = dockRouteOrder.indexOf(initialState.destination.route)
+                val toIdx = dockRouteOrder.indexOf(targetState.destination.route)
+                if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                    val dir = if (toIdx > fromIdx) {
+                        AnimatedContentTransitionScope.SlideDirection.Start
+                    } else {
+                        AnimatedContentTransitionScope.SlideDirection.End
+                    }
+                    slideOutOfContainer(
+                        towards = dir,
+                        animationSpec = tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        targetOffset = { (it * 0.12f).toInt() }
+                    ) + fadeOut(tween(180))
+                } else {
+                    fadeOut(tween(200)) + androidx.compose.animation.scaleOut(
+                        targetScale = 0.95f,
+                        animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    )
+                }
+            },
+            popEnterTransition = {
+                fadeIn(tween(220)) + androidx.compose.animation.scaleIn(
+                    initialScale = 0.95f,
+                    animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                )
+            }
         ) {
             composable("home") {
                 HomeScreen(
@@ -233,10 +285,16 @@ private fun OmniKitRootApp(viewModel: OmniKitViewModel) {
             composable(
                 route = "tool/{toolId}",
                 enterTransition = {
-                    slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(280)) + fadeIn(tween(220))
+                    slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                        animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    ) + fadeIn(tween(220))
                 },
                 popExitTransition = {
-                    slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(240)) + fadeOut(tween(180))
+                    slideOutOfContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.End,
+                        animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    ) + fadeOut(tween(180))
                 }
             ) { entry ->
                 val toolId = entry.arguments?.getString("toolId").orEmpty()

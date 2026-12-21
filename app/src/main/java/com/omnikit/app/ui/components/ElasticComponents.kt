@@ -1,13 +1,19 @@
 package com.omnikit.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,7 +51,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -361,10 +372,15 @@ fun UniversalDropZoneCard(
                 indication = null,
                 onClick = onPickFile
             )
-            .padding(20.dp)
     ) {
+        RadarPulseBackground(
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.matchParentSize()
+        )
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -584,11 +600,10 @@ fun MetricPill(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            Text(
+            RollingTickerText(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
-                color = accent,
-                maxLines = 1
+                color = accent
             )
             Text(
                 text = label,
@@ -608,16 +623,69 @@ fun CopyShareRow(
     shareLabel: String = "Share",
     modifier: Modifier = Modifier
 ) {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    var copied by remember { mutableStateOf(false) }
+
+    val copyBg by animateColorAsState(
+        targetValue = if (copied) Color(0xFF00897B) else MaterialTheme.colorScheme.primary,
+        animationSpec = tween(220),
+        label = "copyMorphBg"
+    )
+    val copyScale by animateFloatAsState(
+        targetValue = if (copied) 1.035f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 420f),
+        label = "copyMorphScale"
+    )
+
+    val copyFg = if (copied) Color.White else MaterialTheme.colorScheme.onPrimary
+
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        ElasticButton(
-            text = copyLabel,
-            icon = Icons.Rounded.ContentCopy,
-            onClick = onCopy,
-            modifier = Modifier.weight(1f)
-        )
+        Button(
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCopy()
+                copied = true
+                scope.launch {
+                    delay(1450)
+                    copied = false
+                }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .graphicsLayer {
+                    scaleX = copyScale
+                    scaleY = copyScale
+                },
+            shape = RoundedCornerShape(26.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = copyBg,
+                contentColor = copyFg
+            ),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
+        ) {
+            AnimatedContent(
+                targetState = copied,
+                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                label = "copyIconMorph"
+            ) { isCopied ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isCopied) {
+                        AnimatedStrokeCheckmark(visible = true, tint = Color.White, size = 18.dp)
+                        Text("Copied!", style = MaterialTheme.typography.labelLarge)
+                    } else {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(copyLabel, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
         if (onShare != null) {
             ElasticButton(
                 text = shareLabel,

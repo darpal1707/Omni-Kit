@@ -24,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -369,12 +370,13 @@ fun PdfStudioWorkspace(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
+                    com.omnikit.app.ui.components.RollingTickerText(
                         text = "Pages (${pages.size})",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
+                    com.omnikit.app.ui.components.RollingTickerText(
                         text = if (hasSelection) "$selectionCount selected" else "Tap a page to select",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (hasSelection) MaterialTheme.colorScheme.primary
@@ -387,7 +389,10 @@ fun PdfStudioWorkspace(
                     skeletonHeight = 200.dp,
                     cornerRadius = 18.dp
                 ) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         itemsIndexed(pages, key = { _, p -> p.uid }) { idx, page ->
                             val isSelected = page.uid in validSelectedIds
                             PdfStudioPageCard(
@@ -396,7 +401,12 @@ fun PdfStudioWorkspace(
                                 isSelected = isSelected,
                                 onToggleSelect = { toggleSelect(page.uid) },
                                 onDoubleTapSign = { signingPageUid = page.uid },
-                                onExpandFullScreen = { fullScreenPageUid = page.uid }
+                                onExpandFullScreen = { fullScreenPageUid = page.uid },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = androidx.compose.animation.core.tween(220),
+                                    placementSpec = spring(dampingRatio = 0.78f, stiffness = 340f),
+                                    fadeOutSpec = androidx.compose.animation.core.tween(160)
+                                )
                             )
                         }
                     }
@@ -418,7 +428,7 @@ fun PdfStudioWorkspace(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
+                        com.omnikit.app.ui.components.RollingTickerText(
                             text = when (selectionCount) {
                                 0 -> if (pages.isEmpty()) "Pick a PDF document above to begin"
                                 else "No page selected — tap a page above"
@@ -792,12 +802,30 @@ private fun StudioOutlineActionButton(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPressed && enabled) 0.945f else 1f,
+        animationSpec = spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = 460f
+        ),
+        label = "studioBtnPress"
+    )
     Surface(
         modifier = modifier
             .height(44.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .alpha(if (enabled) 1f else 0.40f)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled) {
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null
+            ) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
@@ -842,7 +870,8 @@ private fun PdfStudioPageCard(
     isSelected: Boolean,
     onToggleSelect: () -> Unit,
     onDoubleTapSign: () -> Unit,
-    onExpandFullScreen: () -> Unit
+    onExpandFullScreen: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val borderColor by animateColorAsState(
         targetValue = if (isSelected) MaterialTheme.colorScheme.primary
@@ -850,14 +879,57 @@ private fun PdfStudioPageCard(
         animationSpec = spring(stiffness = 380f),
         label = "studioPageBorder"
     )
+    val cardScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isSelected) 1.025f else 1f,
+        animationSpec = spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = 360f
+        ),
+        label = "studioPageLift"
+    )
+    val badgeScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0.86f,
+        animationSpec = spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = 440f
+        ),
+        label = "studioBadgePop"
+    )
+
+    // Smooth shortest-path spring rotation so Rotate Left (-90°) always spins CCW and Rotate Right (+90°) spins CW
+    val visualRotation = remember(page.uid) {
+        androidx.compose.animation.core.Animatable(page.rotationDeltaDeg.toFloat())
+    }
+    LaunchedEffect(page.rotationDeltaDeg) {
+        val current = visualRotation.value
+        val targetMod = page.rotationDeltaDeg.mod(360).toFloat()
+        val currentMod = ((current % 360f) + 360f) % 360f
+        var shortestDelta = targetMod - currentMod
+        if (shortestDelta > 180f) shortestDelta -= 360f
+        if (shortestDelta < -180f) shortestDelta += 360f
+        if (kotlin.math.abs(shortestDelta) > 0.1f) {
+            visualRotation.animateTo(
+                targetValue = current + shortestDelta,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 280f
+                )
+            )
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
         else MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
-        modifier = Modifier
+        shadowElevation = if (isSelected) 4.dp else 0.dp,
+        modifier = modifier
             .width(126.dp)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .clip(RoundedCornerShape(16.dp))
             .combinedClickable(
                 onClick = onToggleSelect,
@@ -882,12 +954,12 @@ private fun PdfStudioPageCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            rotationZ = page.rotationDeltaDeg.toFloat()
+                            rotationZ = visualRotation.value
                         },
                     contentScale = ContentScale.Fit
                 )
 
-                // Selection checkmark badge (top-left)
+                // Selection checkmark badge (top-left) with spring pop
                 Surface(
                     shape = CircleShape,
                     color = if (isSelected) MaterialTheme.colorScheme.primary
@@ -896,6 +968,10 @@ private fun PdfStudioPageCard(
                         .align(Alignment.TopStart)
                         .padding(5.dp)
                         .size(24.dp)
+                        .graphicsLayer {
+                            scaleX = badgeScale
+                            scaleY = badgeScale
+                        }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(

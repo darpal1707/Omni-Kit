@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -315,6 +316,21 @@ fun SecurityToolWorkspace(
             "password", "strength" -> {
                 val audit = SecurityEngine.auditPassword(password)
                 item {
+                    val animScore by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = audit.score01,
+                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 320f),
+                        label = "pwScoreAnim"
+                    )
+                    val meterColor by androidx.compose.animation.animateColorAsState(
+                        targetValue = when {
+                            audit.score01 < 0.35f -> androidx.compose.ui.graphics.Color(0xFFE53935)
+                            audit.score01 < 0.65f -> androidx.compose.ui.graphics.Color(0xFFFB8C00)
+                            audit.score01 < 0.85f -> androidx.compose.ui.graphics.Color(0xFF00897B)
+                            else -> androidx.compose.ui.graphics.Color(0xFF2E7D32)
+                        },
+                        animationSpec = androidx.compose.animation.core.tween(260),
+                        label = "pwMeterColor"
+                    )
                     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
@@ -325,10 +341,15 @@ fun SecurityToolWorkspace(
                                 textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace)
                             )
                             LinearProgressIndicator(
-                                progress = { audit.score01 },
+                                progress = { animScore },
+                                color = meterColor,
                                 modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
                             )
-                            Text("${audit.label} · %.1f bits entropy · Crack time: ${audit.crackEstimate}".format(audit.entropyBits), style = MaterialTheme.typography.labelLarge)
+                            com.omnikit.app.ui.components.RollingTickerText(
+                                text = "${audit.label} · %.1f bits entropy · Crack time: ${audit.crackEstimate}".format(audit.entropyBits),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                             CopyShareRow(onCopy = { FileExportHelper.copyToClipboard(context, "Password", password) })
                         }
                     }
@@ -355,7 +376,7 @@ fun SecurityToolWorkspace(
 
             "aes" -> {
                 item {
-                    OutlinedTextField(aesText, { aesText = it }, label = { Text("Plaintext or JKAES1 Ciphertext") }, modifier = Modifier.fillMaxWidth().height(120.dp))
+                    OutlinedTextField(aesText, { aesText = it }, label = { Text("Plaintext or OKAES1 Ciphertext") }, modifier = Modifier.fillMaxWidth().height(120.dp))
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(aesKey, { aesKey = it }, label = { Text("Secret Passphrase") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     Spacer(Modifier.height(10.dp))
@@ -388,9 +409,45 @@ fun SecurityToolWorkspace(
                     Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             res.onSuccess { t ->
-                                Text("${t.code.take(3)} ${t.code.drop(3)}", style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
-                                LinearProgressIndicator(progress = { t.secondsRemaining / 30f }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)))
-                                Text("Refreshes in ${t.secondsRemaining}s", style = MaterialTheme.typography.labelMedium)
+                                val urgent = t.secondsRemaining <= 5
+                                val animProgress by androidx.compose.animation.core.animateFloatAsState(
+                                    targetValue = t.secondsRemaining / 30f,
+                                    animationSpec = androidx.compose.animation.core.tween(900),
+                                    label = "totpProgress"
+                                )
+                                val codeColor by androidx.compose.animation.animateColorAsState(
+                                    targetValue = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    animationSpec = androidx.compose.animation.core.tween(240),
+                                    label = "totpUrgentColor"
+                                )
+                                val pulseScale by androidx.compose.animation.core.animateFloatAsState(
+                                    targetValue = if (urgent && t.secondsRemaining % 2 == 1) 1.045f else 1f,
+                                    animationSpec = androidx.compose.animation.core.spring(
+                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                                        stiffness = 380f
+                                    ),
+                                    label = "totpUrgentScale"
+                                )
+                                com.omnikit.app.ui.components.RollingTickerText(
+                                    text = "${t.code.take(3)} ${t.code.drop(3)}",
+                                    style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace),
+                                    color = codeColor,
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = pulseScale
+                                        scaleY = pulseScale
+                                    }
+                                )
+                                LinearProgressIndicator(
+                                    progress = { animProgress },
+                                    color = codeColor,
+                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                                )
+                                com.omnikit.app.ui.components.RollingTickerText(
+                                    text = "Refreshes in ${t.secondsRemaining}s",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    rollUp = false
+                                )
                                 CopyShareRow(onCopy = { FileExportHelper.copyToClipboard(context, "TOTP Code", t.code) })
                             }.onFailure { Text(it.message ?: "Invalid Base32 secret", color = MaterialTheme.colorScheme.error) }
                         }

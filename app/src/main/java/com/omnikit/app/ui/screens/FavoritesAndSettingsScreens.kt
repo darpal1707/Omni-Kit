@@ -115,7 +115,8 @@ fun FavoritesScreen(
                     tool = tool,
                     isFavorite = true,
                     onOpen = { onOpenTool(tool) },
-                    onToggleFavorite = { onToggleFavorite(tool.id) }
+                    onToggleFavorite = { onToggleFavorite(tool.id) },
+                    modifier = Modifier.animateItem()
                 )
             }
         }
@@ -130,7 +131,8 @@ fun FavoritesScreen(
                     tool = tool,
                     isFavorite = tool.id in prefs.favorites,
                     onOpen = { onOpenTool(tool) },
-                    onToggleFavorite = { onToggleFavorite(tool.id) }
+                    onToggleFavorite = { onToggleFavorite(tool.id) },
+                    modifier = Modifier.animateItem()
                 )
             }
         }
