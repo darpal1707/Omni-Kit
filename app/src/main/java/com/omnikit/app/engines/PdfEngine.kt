@@ -383,16 +383,60 @@ object PdfEngine {
         }
     }
 
-    fun imagesToPdf(context: Context, uris: List<Uri>): Result<ByteArray> = runCatching {
+    enum class ImagePdfPageLayout(val label: String, val pageWidthPt: Float, val pageHeightPt: Float) {
+        A4_PORTRAIT("A4 Portrait", 595f, 842f),
+        LETTER("US Letter", 612f, 792f),
+        FIT_IMAGE("Fit Image", 0f, 0f)
+    }
+
+    data class ImagePlacement(
+        val pageWidth: Float,
+        val pageHeight: Float,
+        val drawX: Float,
+        val drawY: Float,
+        val drawWidth: Float,
+        val drawHeight: Float
+    )
+
+    fun computeImagePlacement(
+        imgWidth: Int,
+        imgHeight: Int,
+        layout: ImagePdfPageLayout,
+        marginPt: Float = 28f
+    ): ImagePlacement {
+        val iw = imgWidth.coerceAtLeast(1).toFloat()
+        val ih = imgHeight.coerceAtLeast(1).toFloat()
+        if (layout == ImagePdfPageLayout.FIT_IMAGE) {
+            return ImagePlacement(iw, ih, 0f, 0f, iw, ih)
+        }
+        val pw = layout.pageWidthPt
+        val ph = layout.pageHeightPt
+        val availW = (pw - marginPt * 2f).coerceAtLeast(1f)
+        val availH = (ph - marginPt * 2f).coerceAtLeast(1f)
+        val scale = minOf(availW / iw, availH / ih)
+        val dw = iw * scale
+        val dh = ih * scale
+        val dx = (pw - dw) / 2f
+        val dy = (ph - dh) / 2f
+        return ImagePlacement(pw, ph, dx, dy, dw, dh)
+    }
+
+    fun imagesToPdf(
+        context: Context,
+        uris: List<Uri>,
+        layout: ImagePdfPageLayout = ImagePdfPageLayout.A4_PORTRAIT,
+        marginPt: Float = 28f
+    ): Result<ByteArray> = runCatching {
         require(uris.isNotEmpty()) { "Pick at least one image" }
         PDDocument().use { doc ->
             for (uri in uris) {
                 val bmp = ImageEngine.decodeSampledBitmap(context, uri, maxDim = 1800).getOrThrow()
-                val page = PDPage(PDRectangle(bmp.width.toFloat(), bmp.height.toFloat()))
+                val placement = computeImagePlacement(bmp.width, bmp.height, layout, marginPt)
+                val page = PDPage(PDRectangle(placement.pageWidth, placement.pageHeight))
                 doc.addPage(page)
                 val img = JPEGFactory.createFromImage(doc, bmp, 0.88f)
                 PDPageContentStream(doc, page).use { cs ->
-                    cs.drawImage(img, 0f, 0f, bmp.width.toFloat(), bmp.height.toFloat())
+                    cs.drawImage(img, placement.drawX, placement.drawY, placement.drawWidth, placement.drawHeight)
                 }
             }
             val baos = ByteArrayOutputStream()

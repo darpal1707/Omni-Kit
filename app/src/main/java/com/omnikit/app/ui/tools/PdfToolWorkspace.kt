@@ -116,6 +116,10 @@ fun PdfToolWorkspace(
         PdfStudioWorkspace(droppedPayload = droppedPayload)
         return
     }
+    if (tool.mode == "images_to_pdf" && previewThumbnailsOverride == null) {
+        ImagesToPdfWorkspace(droppedPayload = droppedPayload)
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -231,6 +235,43 @@ fun PdfToolWorkspace(
         }
     }
 
+    val pdfModes = remember {
+        listOf(
+            "studio" to "Overview",
+            "split" to "Split / Remove",
+            "merge" to "Merge",
+            "compress" to "Compress",
+            "delete" to "Delete",
+            "rotate" to "Rotate",
+            "duplicate" to "Duplicate",
+            "sign" to "Sign",
+            "watermark" to "Watermark",
+            "page_numbers" to "Page #",
+            "pdf_to_images" to "To PNGs",
+            "images_to_pdf" to "Imgs→PDF",
+            "to_text" to "To Text",
+            "protect" to "Protect",
+            "unlock" to "Unlock"
+        )
+    }
+
+    if (activeAction == "images_to_pdf") {
+        Column(modifier = Modifier.fillMaxSize()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(pdfModes) { _, (id, label) ->
+                    ElasticPill(label = label, selected = activeAction == id, onClick = { activeAction = id })
+                }
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                ImagesToPdfWorkspace(droppedPayload = droppedPayload)
+            }
+        }
+        return
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -238,24 +279,7 @@ fun PdfToolWorkspace(
     ) {
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val modes = listOf(
-                    "studio" to "Overview",
-                    "split" to "Split / Remove",
-                    "merge" to "Merge",
-                    "compress" to "Compress",
-                    "delete" to "Delete",
-                    "rotate" to "Rotate",
-                    "duplicate" to "Duplicate",
-                    "sign" to "Sign",
-                    "watermark" to "Watermark",
-                    "page_numbers" to "Page #",
-                    "pdf_to_images" to "To PNGs",
-                    "images_to_pdf" to "Imgs→PDF",
-                    "to_text" to "To Text",
-                    "protect" to "Protect",
-                    "unlock" to "Unlock"
-                )
-                itemsIndexed(modes) { _, (id, label) ->
+                itemsIndexed(pdfModes) { _, (id, label) ->
                     ElasticPill(label = label, selected = activeAction == id, onClick = { activeAction = id })
                 }
             }

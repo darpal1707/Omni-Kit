@@ -70,6 +70,21 @@ object FileExportHelper {
         return "${stem}_${suffix}.$ext"
     }
 
+    /**
+     * Normalizes a user-edited PDF filename, preserving readable names and ensuring a single `.pdf` extension.
+     */
+    fun ensurePdfFileName(userInput: String, fallbackBase: String = "images_to_pdf"): String {
+        val trimmed = userInput.trim()
+        if (trimmed.isBlank()) return "${sanitizeFileName(fallbackBase, "document")}.pdf"
+        val withoutPdf = if (trimmed.endsWith(".pdf", ignoreCase = true)) {
+            trimmed.dropLast(4)
+        } else {
+            trimmed
+        }
+        val safeStem = sanitizeFileName(withoutPdf, fallbackBase)
+        return "$safeStem.pdf"
+    }
+
     fun resolveDisplayName(context: Context, uri: Uri): String? {
         runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->

@@ -442,4 +442,36 @@ class OmniKitScreenshotCaptureTest {
             )
         }
     }
+
+    @Test
+    fun captureImagesToPdfPreview() {
+        val sampleUri = android.net.Uri.parse("content://omnikit/receipt_01.jpg")
+        val mockItems = listOf(
+            com.omnikit.app.ui.tools.ImagePdfPreviewItem(
+                id = "img1",
+                uri = sampleUri,
+                displayName = "Receipt_01.jpg",
+                bitmap = createSyntheticPdfPageBitmap(1, "Invoice Scan #104", android.graphics.Color.rgb(103, 58, 183))
+            ),
+            com.omnikit.app.ui.tools.ImagePdfPreviewItem(
+                id = "img2",
+                uri = sampleUri,
+                displayName = "Whiteboard_Notes.png",
+                bitmap = createSyntheticPdfPageBitmap(2, "Sprint Architecture", android.graphics.Color.rgb(0, 137, 123))
+            ),
+            com.omnikit.app.ui.tools.ImagePdfPreviewItem(
+                id = "img3",
+                uri = sampleUri,
+                displayName = "Contract_Page3.jpg",
+                bitmap = createSyntheticPdfPageBitmap(3, "Signed Terms", android.graphics.Color.rgb(21, 101, 192))
+            )
+        )
+        renderAndSave("14_images_to_pdf_preview.png", ThemeMode.LIGHT) {
+            com.omnikit.app.ui.tools.ImagesToPdfWorkspace(
+                droppedPayload = null,
+                previewItemsOverride = mockItems,
+                initialFileNameOverride = "Receipt_01_pdf.pdf"
+            )
+        }
+    }
 }

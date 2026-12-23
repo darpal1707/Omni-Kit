@@ -369,4 +369,29 @@ class OmniKitEnginesTest {
             com.omnikit.app.util.FileExportHelper.buildSuffixedFileName(null, "compressed", "pdf")
         )
     }
+
+    @Test
+    fun imagesToPdfPlacementAndCustomFilenameWorkCorrectly() {
+        // FIT_IMAGE preserves exact image dimensions with zero margin
+        val fit = PdfEngine.computeImagePlacement(1200, 800, PdfEngine.ImagePdfPageLayout.FIT_IMAGE)
+        assertEquals(1200f, fit.pageWidth, 0.01f)
+        assertEquals(800f, fit.pageHeight, 0.01f)
+        assertEquals(0f, fit.drawX, 0.01f)
+        assertEquals(0f, fit.drawY, 0.01f)
+
+        // A4_PORTRAIT centers a landscape image cleanly within margins
+        val a4 = PdfEngine.computeImagePlacement(1600, 800, PdfEngine.ImagePdfPageLayout.A4_PORTRAIT, marginPt = 28f)
+        assertEquals(595f, a4.pageWidth, 0.01f)
+        assertEquals(842f, a4.pageHeight, 0.01f)
+        assertEquals(28f, a4.drawX, 0.05f)
+        assertEquals(539f, a4.drawWidth, 0.05f)
+        assertEquals(269.5f, a4.drawHeight, 0.05f)
+        assertEquals((842f - 269.5f) / 2f, a4.drawY, 0.05f)
+
+        // Custom PDF filename normalization prevents double .pdf and handles blanks cleanly
+        assertEquals("Receipt Scan.pdf", com.omnikit.app.util.FileExportHelper.ensurePdfFileName("Receipt Scan"))
+        assertEquals("Receipt Scan.pdf", com.omnikit.app.util.FileExportHelper.ensurePdfFileName("Receipt Scan.pdf"))
+        assertEquals("Receipt Scan.pdf", com.omnikit.app.util.FileExportHelper.ensurePdfFileName("Receipt Scan.PDF"))
+        assertEquals("fallback_scan.pdf", com.omnikit.app.util.FileExportHelper.ensurePdfFileName("   ", "fallback_scan"))
+    }
 }
