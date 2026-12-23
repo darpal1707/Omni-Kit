@@ -4,11 +4,11 @@ A 100% local, privacy-first native Android utility suite inspired by `jellykit.s
 
 ## Download Latest Release
 
-[![Download OmniKit APK](https://img.shields.io/badge/Download_APK-v1.0.4_(8.2_MB)-673AB7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
+[![Download OmniKit APK](https://img.shields.io/badge/Download_APK-v1.0.5_(8.2_MB)-673AB7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
 [![All Releases](https://img.shields.io/badge/GitHub-Releases-D81B60?style=for-the-badge&logo=github&logoColor=white)](https://github.com/darpal1707/Omni-Kit/releases/latest)
 
-- **Direct APK Download (Android 8.0+ / API 26+)**: [`OmniKit.apk` (v1.0.4 · 8.2 MB)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
-- **Release Notes**: [View Latest Release (`v1.0.4`) on GitHub](https://github.com/darpal1707/Omni-Kit/releases/latest)
+- **Direct APK Download (Android 8.0+ / API 26+)**: [`OmniKit.apk` (v1.0.5 · 8.2 MB)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
+- **Release Notes**: [View Latest Release (`v1.0.5`) on GitHub](https://github.com/darpal1707/Omni-Kit/releases/latest)
 
 ---
 
@@ -26,13 +26,13 @@ A 100% local, privacy-first native Android utility suite inspired by `jellykit.s
 
 ### Native On-Device Tool Workspaces
 
-| PDF Studio (Per-Page Actions) | Split PDF (Page Removal & Zoom) | Gradient Generator |
+| PDF Studio (Per-Page Actions) | Split PDF (Page Removal & Zoom) | Images to PDF (Live Preview) |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/13_pdf_studio_page_actions.png" width="240" alt="OmniKit PDF Studio Per-Page Action Buttons" /> | <img src="docs/screenshots/12_pdf_split_pages.png" width="240" alt="OmniKit Split PDF Visual Page Selector" /> | <img src="docs/screenshots/06_design_gradient.png" width="240" alt="OmniKit Gradient Generator" /> |
+| <img src="docs/screenshots/13_pdf_studio_page_actions.png" width="240" alt="OmniKit PDF Studio Per-Page Action Buttons" /> | <img src="docs/screenshots/12_pdf_split_pages.png" width="240" alt="OmniKit Split PDF Visual Page Selector" /> | <img src="docs/screenshots/14_images_to_pdf_preview.png" width="240" alt="OmniKit Images to PDF Live Output Preview" /> |
 
-| QR Code Generator | CSV Charts & Export |
-| :---: | :---: |
-| <img src="docs/screenshots/07_utility_qr_code.png" width="240" alt="OmniKit QR Code Generator" /> | <img src="docs/screenshots/08_data_csv_charts.png" width="240" alt="OmniKit CSV Charts and Export" /> |
+| Gradient Generator | QR Code Generator | CSV Charts & Export |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/06_design_gradient.png" width="240" alt="OmniKit Gradient Generator" /> | <img src="docs/screenshots/07_utility_qr_code.png" width="240" alt="OmniKit QR Code Generator" /> | <img src="docs/screenshots/08_data_csv_charts.png" width="240" alt="OmniKit CSV Charts and Export" /> |
 
 ---
 
