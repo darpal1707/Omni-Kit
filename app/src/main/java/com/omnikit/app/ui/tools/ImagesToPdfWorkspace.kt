@@ -35,6 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.RotateLeft
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
@@ -95,7 +97,8 @@ data class ImagePdfPreviewItem(
     val id: String,
     val uri: Uri?,
     val displayName: String,
-    val bitmap: Bitmap
+    val bitmap: Bitmap,
+    val rotationDeg: Int = 0
 )
 
 /**
@@ -197,6 +200,12 @@ fun ImagesToPdfWorkspace(
         FileExportHelper.ensurePdfFileName(customFileName, fallback)
     }
 
+    fun rotateItem(itemId: String, deltaDeg: Int) {
+        items = items.map { cur ->
+            if (cur.id == itemId) cur.copy(rotationDeg = (cur.rotationDeg + deltaDeg).mod(360)) else cur
+        }
+    }
+
     // Full-screen zoomable PDF page output preview dialog
     fullScreenIdx?.let { activeIdx ->
         if (activeIdx in items.indices) {
@@ -205,6 +214,7 @@ fun ImagesToPdfWorkspace(
                 currentIndex = activeIdx,
                 layout = pageLayout,
                 onNavigate = { newIdx -> fullScreenIdx = newIdx.coerceIn(0, items.lastIndex) },
+                onRotateItem = { id, delta -> rotateItem(id, delta) },
                 onDismiss = { fullScreenIdx = null }
             )
         }
@@ -275,7 +285,7 @@ fun ImagesToPdfWorkspace(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Tap any sheet to inspect full screen, or reorder pages below.",
+                                    text = "Tap any sheet to zoom, or rotate & reorder each image individually.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -294,7 +304,7 @@ fun ImagesToPdfWorkspace(
                             }
                         }
 
-                        // Page Size / Layout switcher synced 1-to-1 with PdfEngine.imagesToPdf
+                        // Page Size / Layout switcher synced 1-to-1 with PdfEngine.imagesToPdfWithSpecs
                         TapPillGlideSegmentBar(
                             options = ImagePdfPageLayout.entries.map { it.label },
                             selectedIndex = ImagePdfPageLayout.entries.indexOf(pageLayout),
@@ -317,6 +327,8 @@ fun ImagesToPdfWorkspace(
                                         item = item,
                                         layout = pageLayout,
                                         onExpandFullScreen = { fullScreenIdx = idx },
+                                        onRotateLeft = { rotateItem(item.id, -90) },
+                                        onRotateRight = { rotateItem(item.id, 90) },
                                         onMoveLeft = {
                                             if (idx > 0) {
                                                 val mutable = items.toMutableList()
@@ -433,13 +445,15 @@ fun ImagesToPdfWorkspace(
                         enabled = items.isNotEmpty() && items.all { it.uri != null },
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            val uris = items.mapNotNull { it.uri }
-                            if (uris.isEmpty()) return@MorphingProgressButton
+                            val specs = items.mapNotNull { cur ->
+                                cur.uri?.let { PdfEngine.ImagePdfPageSpec(it, cur.rotationDeg) }
+                            }
+                            if (specs.isEmpty()) return@MorphingProgressButton
                             scope.launch {
                                 exportState = MorphButtonState.RUNNING
                                 exportProgress = 0.3f
                                 val res = withContext(Dispatchers.IO) {
-                                    PdfEngine.imagesToPdf(context, uris, layout = pageLayout)
+                                    PdfEngine.imagesToPdfWithSpecs(context, specs, layout = pageLayout)
                                 }
                                 exportProgress = 0.92f
                                 res.onSuccess { bytes ->
@@ -474,24 +488,49 @@ private fun ImagePdfPreviewPageCard(
     item: ImagePdfPreviewItem,
     layout: ImagePdfPageLayout,
     onExpandFullScreen: () -> Unit,
+    onRotateLeft: () -> Unit,
+    onRotateRight: () -> Unit,
     onMoveLeft: () -> Unit,
     onMoveRight: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val (rotW, rotH) = PdfEngine.rotatedDimensions(item.bitmap.width, item.bitmap.height, item.rotationDeg)
     val sheetAspect = when (layout) {
         ImagePdfPageLayout.A4_PORTRAIT -> layout.pageWidthPt / layout.pageHeightPt
         ImagePdfPageLayout.LETTER -> layout.pageWidthPt / layout.pageHeightPt
-        ImagePdfPageLayout.FIT_IMAGE -> (item.bitmap.width.toFloat() / item.bitmap.height.coerceAtLeast(1))
-            .coerceIn(0.6f, 1.35f)
+        ImagePdfPageLayout.FIT_IMAGE -> (rotW.toFloat() / rotH.coerceAtLeast(1)).coerceIn(0.6f, 1.35f)
     }
     val sheetPadding = if (layout == ImagePdfPageLayout.FIT_IMAGE) 0.dp else 8.dp
+
+    // Smooth shortest-path spring rotation so -90° always spins CCW and +90° spins CW
+    val visualRotation = remember(item.id) {
+        androidx.compose.animation.core.Animatable(item.rotationDeg.toFloat())
+    }
+    LaunchedEffect(item.rotationDeg) {
+        val current = visualRotation.value
+        val targetMod = item.rotationDeg.mod(360).toFloat()
+        val currentMod = ((current % 360f) + 360f) % 360f
+        var shortestDelta = targetMod - currentMod
+        if (shortestDelta > 180f) shortestDelta -= 360f
+        if (shortestDelta < -180f) shortestDelta += 360f
+        if (kotlin.math.abs(shortestDelta) > 0.1f) {
+            visualRotation.animateTo(
+                targetValue = current + shortestDelta,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f)
+            )
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-        modifier = modifier.width(154.dp)
+        border = BorderStroke(
+            width = if (item.rotationDeg != 0) 1.5.dp else 1.dp,
+            color = if (item.rotationDeg != 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        ),
+        modifier = modifier.width(168.dp)
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
@@ -527,7 +566,9 @@ private fun ImagePdfPreviewPageCard(
                         Image(
                             bitmap = item.bitmap.asImageBitmap(),
                             contentDescription = "PDF Page $pageNumber preview",
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = visualRotation.value },
                             contentScale = ContentScale.Fit
                         )
                     }
@@ -552,19 +593,38 @@ private fun ImagePdfPreviewPageCard(
                     }
                 }
 
-                // Top-left page number pill
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.TopStart)
+                // Top-left page number + optional rotation badge
+                Row(
+                    modifier = Modifier.align(Alignment.TopStart),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "P$pageNumber",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary
+                    ) {
+                        Text(
+                            text = "P$pageNumber",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (item.rotationDeg != 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondary
+                        ) {
+                            Text(
+                                text = "${item.rotationDeg}°",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -578,13 +638,14 @@ private fun ImagePdfPreviewPageCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Reorder & remove micro-bar
+            // Reorder, individual Rotate Left/Right, and Remove micro-bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                // Reorder arrows
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -623,6 +684,45 @@ private fun ImagePdfPreviewPageCard(
                     }
                 }
 
+                // Individual image Rotate Left / Rotate Right buttons
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onRotateLeft)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.RotateLeft,
+                                contentDescription = "Rotate page $pageNumber left",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onRotateRight)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.RotateRight,
+                                contentDescription = "Rotate page $pageNumber right",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Remove button
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.errorContainer,
@@ -651,6 +751,7 @@ private fun FullScreenImagePdfPageDialog(
     currentIndex: Int,
     layout: ImagePdfPageLayout,
     onNavigate: (Int) -> Unit,
+    onRotateItem: (String, Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val item = items[currentIndex]
@@ -659,13 +760,31 @@ private fun FullScreenImagePdfPageDialog(
     var scale by remember(item.id) { mutableFloatStateOf(1f) }
     var offset by remember(item.id) { mutableStateOf(Offset.Zero) }
 
+    val (rotW, rotH) = PdfEngine.rotatedDimensions(item.bitmap.width, item.bitmap.height, item.rotationDeg)
     val sheetAspect = when (layout) {
         ImagePdfPageLayout.A4_PORTRAIT -> layout.pageWidthPt / layout.pageHeightPt
         ImagePdfPageLayout.LETTER -> layout.pageWidthPt / layout.pageHeightPt
-        ImagePdfPageLayout.FIT_IMAGE -> (item.bitmap.width.toFloat() / item.bitmap.height.coerceAtLeast(1))
-            .coerceIn(0.45f, 1.8f)
+        ImagePdfPageLayout.FIT_IMAGE -> (rotW.toFloat() / rotH.coerceAtLeast(1)).coerceIn(0.45f, 1.8f)
     }
     val sheetPadding = if (layout == ImagePdfPageLayout.FIT_IMAGE) 0.dp else 18.dp
+
+    val visualRotation = remember(item.id) {
+        androidx.compose.animation.core.Animatable(item.rotationDeg.toFloat())
+    }
+    LaunchedEffect(item.rotationDeg) {
+        val current = visualRotation.value
+        val targetMod = item.rotationDeg.mod(360).toFloat()
+        val currentMod = ((current % 360f) + 360f) % 360f
+        var shortestDelta = targetMod - currentMod
+        if (shortestDelta > 180f) shortestDelta -= 360f
+        if (shortestDelta < -180f) shortestDelta += 360f
+        if (kotlin.math.abs(shortestDelta) > 0.1f) {
+            visualRotation.animateTo(
+                targetValue = current + shortestDelta,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f)
+            )
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -719,14 +838,16 @@ private fun FullScreenImagePdfPageDialog(
                         Image(
                             bitmap = item.bitmap.asImageBitmap(),
                             contentDescription = "Full-screen PDF Page $pageNum",
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = visualRotation.value },
                             contentScale = ContentScale.Fit
                         )
                     }
                 }
             }
 
-            // Top bar
+            // Top bar with Rotate Left / Right + Zoom + Close
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -745,7 +866,8 @@ private fun FullScreenImagePdfPageDialog(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${layout.label} • ${item.displayName}",
+                        text = "${layout.label} • ${item.displayName}" +
+                            if (item.rotationDeg != 0) " • ${item.rotationDeg}°" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.78f),
                         maxLines = 1,
@@ -753,7 +875,21 @@ private fun FullScreenImagePdfPageDialog(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(onClick = { onRotateItem(item.id, -90) }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.RotateLeft,
+                            contentDescription = "Rotate left",
+                            tint = Color.White
+                        )
+                    }
+                    IconButton(onClick = { onRotateItem(item.id, 90) }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.RotateRight,
+                            contentDescription = "Rotate right",
+                            tint = Color.White
+                        )
+                    }
                     Surface(
                         shape = CircleShape,
                         color = Color.White.copy(alpha = 0.16f),

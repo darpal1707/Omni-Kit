@@ -457,7 +457,8 @@ class OmniKitScreenshotCaptureTest {
                 id = "img2",
                 uri = sampleUri,
                 displayName = "Whiteboard_Notes.png",
-                bitmap = createSyntheticPdfPageBitmap(2, "Sprint Architecture", android.graphics.Color.rgb(0, 137, 123))
+                bitmap = createSyntheticPdfPageBitmap(2, "Sprint Architecture", android.graphics.Color.rgb(0, 137, 123)),
+                rotationDeg = 90
             ),
             com.omnikit.app.ui.tools.ImagePdfPreviewItem(
                 id = "img3",
@@ -471,6 +472,25 @@ class OmniKitScreenshotCaptureTest {
                 droppedPayload = null,
                 previewItemsOverride = mockItems,
                 initialFileNameOverride = "Receipt_01_pdf.pdf"
+            )
+        }
+    }
+
+    @Test
+    fun captureRotatePdfPagesIndividual() {
+        val tool = ToolCatalog.byId.getValue("rotate_pdf_pages")
+        val mockPages = listOf(
+            createSyntheticPdfPageBitmap(1, "Cover Sheet", android.graphics.Color.rgb(103, 58, 183)),
+            createSyntheticPdfPageBitmap(2, "Scanned Chart", android.graphics.Color.rgb(0, 137, 123)),
+            createSyntheticPdfPageBitmap(3, "Sideways Table", android.graphics.Color.rgb(21, 101, 192)),
+            createSyntheticPdfPageBitmap(4, "Sign-Off", android.graphics.Color.rgb(216, 27, 96))
+        )
+        renderAndSave("15_pdf_rotate_individual.png", ThemeMode.LIGHT) {
+            com.omnikit.app.ui.tools.PdfToolWorkspace(
+                tool = tool,
+                droppedPayload = null,
+                previewThumbnailsOverride = mockPages,
+                initialPageRotations = mapOf(2 to 90, 3 to 270)
             )
         }
     }

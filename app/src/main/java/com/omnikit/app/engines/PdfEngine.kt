@@ -333,6 +333,42 @@ object PdfEngine {
         } ?: throw IllegalStateException("Cannot open PDF")
     }
 
+    fun normalizePageRotations(rotations: Map<Int, Int>, totalPages: Int): Map<Int, Int> {
+        if (totalPages <= 0) return emptyMap()
+        val out = linkedMapOf<Int, Int>()
+        for ((pageNum, deg) in rotations) {
+            if (pageNum in 1..totalPages) {
+                val norm = deg.mod(360)
+                if (norm != 0) out[pageNum] = norm
+            }
+        }
+        return out
+    }
+
+    /**
+     * Rotates ONLY the specified individual PDF pages (1-based page number -> delta degrees),
+     * leaving all other pages untouched.
+     */
+    fun rotatePagesIndividually(
+        context: Context,
+        uri: Uri,
+        pageRotationsOneBased: Map<Int, Int>
+    ): Result<ByteArray> = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            PDDocument.load(stream).use { doc ->
+                val valid = normalizePageRotations(pageRotationsOneBased, doc.numberOfPages)
+                require(valid.isNotEmpty()) { "Rotate at least one page before exporting" }
+                for ((pageNum, deltaDeg) in valid) {
+                    val page = doc.getPage(pageNum - 1)
+                    page.rotation = (page.rotation + deltaDeg).mod(360)
+                }
+                val baos = ByteArrayOutputStream()
+                doc.save(baos)
+                baos.toByteArray()
+            }
+        } ?: throw IllegalStateException("Cannot open PDF")
+    }
+
     fun rotatePages(context: Context, uri: Uri, degrees: Int, rangeSpec: String = ""): Result<ByteArray> = runCatching {
         context.contentResolver.openInputStream(uri)?.use { stream ->
             PDDocument.load(stream).use { doc ->
@@ -340,7 +376,7 @@ object PdfEngine {
                 else parsePageRange(rangeSpec, doc.numberOfPages)
                 for (p in targets) {
                     val page = doc.getPage(p - 1)
-                    page.rotation = (page.rotation + degrees) % 360
+                    page.rotation = (page.rotation + degrees).mod(360)
                 }
                 val baos = ByteArrayOutputStream()
                 doc.save(baos)
@@ -389,6 +425,11 @@ object PdfEngine {
         FIT_IMAGE("Fit Image", 0f, 0f)
     }
 
+    data class ImagePdfPageSpec(
+        val uri: Uri,
+        val rotationDeg: Int = 0
+    )
+
     data class ImagePlacement(
         val pageWidth: Float,
         val pageHeight: Float,
@@ -398,14 +439,21 @@ object PdfEngine {
         val drawHeight: Float
     )
 
+    fun rotatedDimensions(imgWidth: Int, imgHeight: Int, rotationDeg: Int): Pair<Int, Int> {
+        val norm = rotationDeg.mod(360)
+        return if (norm == 90 || norm == 270) imgHeight to imgWidth else imgWidth to imgHeight
+    }
+
     fun computeImagePlacement(
         imgWidth: Int,
         imgHeight: Int,
         layout: ImagePdfPageLayout,
-        marginPt: Float = 28f
+        marginPt: Float = 28f,
+        rotationDeg: Int = 0
     ): ImagePlacement {
-        val iw = imgWidth.coerceAtLeast(1).toFloat()
-        val ih = imgHeight.coerceAtLeast(1).toFloat()
+        val (rotW, rotH) = rotatedDimensions(imgWidth, imgHeight, rotationDeg)
+        val iw = rotW.coerceAtLeast(1).toFloat()
+        val ih = rotH.coerceAtLeast(1).toFloat()
         if (layout == ImagePdfPageLayout.FIT_IMAGE) {
             return ImagePlacement(iw, ih, 0f, 0f, iw, ih)
         }
@@ -426,11 +474,30 @@ object PdfEngine {
         uris: List<Uri>,
         layout: ImagePdfPageLayout = ImagePdfPageLayout.A4_PORTRAIT,
         marginPt: Float = 28f
+    ): Result<ByteArray> = imagesToPdfWithSpecs(
+        context = context,
+        specs = uris.map { ImagePdfPageSpec(it, 0) },
+        layout = layout,
+        marginPt = marginPt
+    )
+
+    fun imagesToPdfWithSpecs(
+        context: Context,
+        specs: List<ImagePdfPageSpec>,
+        layout: ImagePdfPageLayout = ImagePdfPageLayout.A4_PORTRAIT,
+        marginPt: Float = 28f
     ): Result<ByteArray> = runCatching {
-        require(uris.isNotEmpty()) { "Pick at least one image" }
+        require(specs.isNotEmpty()) { "Pick at least one image" }
         PDDocument().use { doc ->
-            for (uri in uris) {
-                val bmp = ImageEngine.decodeSampledBitmap(context, uri, maxDim = 1800).getOrThrow()
+            for (spec in specs) {
+                val rawBmp = ImageEngine.decodeSampledBitmap(context, spec.uri, maxDim = 1800).getOrThrow()
+                val rotNorm = spec.rotationDeg.mod(360)
+                val bmp = if (rotNorm != 0) {
+                    val m = android.graphics.Matrix().apply { postRotate(rotNorm.toFloat()) }
+                    Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, m, true)
+                } else {
+                    rawBmp
+                }
                 val placement = computeImagePlacement(bmp.width, bmp.height, layout, marginPt)
                 val page = PDPage(PDRectangle(placement.pageWidth, placement.pageHeight))
                 doc.addPage(page)

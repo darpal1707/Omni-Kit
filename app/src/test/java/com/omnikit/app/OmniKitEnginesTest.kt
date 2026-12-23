@@ -393,5 +393,20 @@ class OmniKitEnginesTest {
         assertEquals("Receipt Scan.pdf", com.omnikit.app.util.FileExportHelper.ensurePdfFileName("Receipt Scan.pdf"))
         assertEquals("Receipt Scan.pdf", com.omnikit.app.util.FileExportHelper.ensurePdfFileName("Receipt Scan.PDF"))
         assertEquals("fallback_scan.pdf", com.omnikit.app.util.FileExportHelper.ensurePdfFileName("   ", "fallback_scan"))
+
+        // Individual image rotation flips dimensions on 90°/270° and preserves them on 0°/180°
+        assertEquals(800 to 1200, PdfEngine.rotatedDimensions(1200, 800, 90))
+        assertEquals(800 to 1200, PdfEngine.rotatedDimensions(1200, 800, -90))
+        assertEquals(1200 to 800, PdfEngine.rotatedDimensions(1200, 800, 180))
+        val fitRot = PdfEngine.computeImagePlacement(1200, 800, PdfEngine.ImagePdfPageLayout.FIT_IMAGE, rotationDeg = 90)
+        assertEquals(800f, fitRot.pageWidth, 0.01f)
+        assertEquals(1200f, fitRot.pageHeight, 0.01f)
+
+        // Individual PDF page rotation normalization strips 0°/360° and out-of-bounds pages
+        val normRot = PdfEngine.normalizePageRotations(
+            mapOf(1 to 90, 2 to 360, 3 to -90, 99 to 180, 0 to 90),
+            totalPages = 4
+        )
+        assertEquals(mapOf(1 to 90, 3 to 270), normRot)
     }
 }

@@ -41,6 +41,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.RotateLeft
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Clear
@@ -110,7 +112,8 @@ fun PdfToolWorkspace(
     tool: ToolDefinition,
     droppedPayload: DroppedPayload?,
     previewThumbnailsOverride: List<Bitmap>? = null,
-    initialRemovedPages: Set<Int> = emptySet()
+    initialRemovedPages: Set<Int> = emptySet(),
+    initialPageRotations: Map<Int, Int> = emptyMap()
 ) {
     if (tool.mode == "studio" && previewThumbnailsOverride == null) {
         PdfStudioWorkspace(droppedPayload = droppedPayload)
@@ -150,12 +153,12 @@ fun PdfToolWorkspace(
         )
     }
     var removedPages by remember { mutableStateOf(initialRemovedPages) }
+    var pageRotations by remember { mutableStateOf(initialPageRotations) }
     var fullScreenPageIdx by remember { mutableStateOf<Int?>(null) }
 
     var exportState by remember { mutableStateOf(MorphButtonState.IDLE) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
 
-    var rotateDeg by remember { mutableIntStateOf(90) }
     var compressQuality by remember { mutableFloatStateOf(0.6f) }
     var watermarkText by remember { mutableStateOf("CONFIDENTIAL") }
     var password by remember { mutableStateOf("") }
@@ -169,6 +172,7 @@ fun PdfToolWorkspace(
         if (uris.isNotEmpty()) {
             selectedPdfs = uris
             removedPages = emptySet()
+            pageRotations = emptyMap()
         }
     }
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
@@ -203,6 +207,11 @@ fun PdfToolWorkspace(
         }
     }
 
+    fun rotateIndividualPage(pageOneBased: Int, deltaDeg: Int) {
+        val next = ((pageRotations[pageOneBased] ?: 0) + deltaDeg).mod(360)
+        pageRotations = if (next == 0) pageRotations - pageOneBased else pageRotations + (pageOneBased to next)
+    }
+
     fun outputNameFor(sourceUri: Uri?, suffix: String, extension: String = "pdf"): String {
         val originalName = sourceUri?.let { uri ->
             FileExportHelper.resolveDisplayName(context, uri)
@@ -228,8 +237,11 @@ fun PdfToolWorkspace(
                 thumbnails = thumbnails,
                 currentIndex = activeIdx,
                 removedPages = removedPages,
+                pageRotations = pageRotations,
+                rotateMode = activeAction == "rotate",
                 onNavigatePage = { newIdx -> fullScreenPageIdx = newIdx.coerceIn(0, thumbnails.lastIndex) },
                 onToggleRemovePage = { pageNum -> togglePageRemoved(pageNum) },
+                onRotatePage = { pageNum, delta -> rotateIndividualPage(pageNum, delta) },
                 onDismiss = { fullScreenPageIdx = null }
             )
         }
@@ -286,22 +298,13 @@ fun PdfToolWorkspace(
         }
 
         item {
-            if (activeAction == "images_to_pdf") {
-                ElasticButton(
-                    text = "Pick Images (${selectedImages.size} selected)",
-                    icon = Icons.Rounded.AddPhotoAlternate,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { pickImages.launch("image/*") }
-                )
-            } else {
-                ElasticButton(
-                    text = if (activeAction == "merge") "Pick 2+ PDFs (${selectedPdfs.size} selected)"
-                    else "Pick PDF Document (${selectedPdfs.size})",
-                    icon = Icons.Rounded.PictureAsPdf,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { pickPdf.launch("application/pdf") }
-                )
-            }
+            ElasticButton(
+                text = if (activeAction == "merge") "Pick 2+ PDFs (${selectedPdfs.size} selected)"
+                else "Pick PDF Document (${selectedPdfs.size})",
+                icon = Icons.Rounded.PictureAsPdf,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { pickPdf.launch("application/pdf") }
+            )
         }
 
         if (busy) {
@@ -311,18 +314,28 @@ fun PdfToolWorkspace(
         summary?.let { info ->
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    MetricPill("Keeping", "${keptPages.size} / ${info.pageCount}", Modifier.weight(1f))
-                    MetricPill(
-                        "Removed",
-                        "${removedPages.size} page(s)",
-                        Modifier.weight(1f),
-                        accent = if (removedPages.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
-                    )
+                    if (activeAction == "rotate") {
+                        MetricPill("Total Pages", "${info.pageCount}", Modifier.weight(1f))
+                        MetricPill(
+                            "Rotated",
+                            "${pageRotations.size} page(s)",
+                            Modifier.weight(1f),
+                            accent = if (pageRotations.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                        )
+                    } else {
+                        MetricPill("Keeping", "${keptPages.size} / ${info.pageCount}", Modifier.weight(1f))
+                        MetricPill(
+                            "Removed",
+                            "${removedPages.size} page(s)",
+                            Modifier.weight(1f),
+                            accent = if (removedPages.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
+                        )
+                    }
                 }
             }
         }
 
-        // Interactive Page Previews with per-page Remove/Restore + Full-Screen Expand!
+        // Interactive Page Previews (Per-page Rotate in Rotate mode; Per-page Remove/Restore in Split/other modes)
         if (thumbnails.isNotEmpty() || busy) {
             item {
                 Row(
@@ -331,14 +344,28 @@ fun PdfToolWorkspace(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Page Previews", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Tap any page to inspect full screen, or remove individual pages below.",
+                            text = if (activeAction == "rotate") "Rotate Individual Pages" else "Page Previews",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = if (activeAction == "rotate") {
+                                "Tap ↺ or ↻ on any page to rotate it individually, or tap a page to zoom."
+                            } else {
+                                "Tap any page to inspect full screen, or remove individual pages below."
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (removedPages.isNotEmpty()) {
+                    if (activeAction == "rotate" && pageRotations.isNotEmpty()) {
+                        ElasticPill(
+                            label = "Reset All",
+                            icon = Icons.Rounded.RestartAlt,
+                            selected = false,
+                            onClick = { pageRotations = emptyMap() }
+                        )
+                    } else if (activeAction != "rotate" && removedPages.isNotEmpty()) {
                         ElasticPill(
                             label = "Keep All",
                             icon = Icons.Rounded.RestartAlt,
@@ -358,14 +385,26 @@ fun PdfToolWorkspace(
                     ) {
                         itemsIndexed(thumbnails) { idx, bmp ->
                             val pageNum = idx + 1
-                            val isRemoved = pageNum in removedPages
-                            PdfSelectablePageCard(
-                                pageNum = pageNum,
-                                bitmap = bmp,
-                                isRemoved = isRemoved,
-                                onExpandFullScreen = { fullScreenPageIdx = idx },
-                                onToggleRemove = { togglePageRemoved(pageNum) }
-                            )
+                            if (activeAction == "rotate") {
+                                val rotDeg = pageRotations[pageNum] ?: 0
+                                PdfRotatablePageCard(
+                                    pageNum = pageNum,
+                                    bitmap = bmp,
+                                    rotationDeg = rotDeg,
+                                    onExpandFullScreen = { fullScreenPageIdx = idx },
+                                    onRotateLeft = { rotateIndividualPage(pageNum, -90) },
+                                    onRotateRight = { rotateIndividualPage(pageNum, 90) }
+                                )
+                            } else {
+                                val isRemoved = pageNum in removedPages
+                                PdfSelectablePageCard(
+                                    pageNum = pageNum,
+                                    bitmap = bmp,
+                                    isRemoved = isRemoved,
+                                    onExpandFullScreen = { fullScreenPageIdx = idx },
+                                    onToggleRemove = { togglePageRemoved(pageNum) }
+                                )
+                            }
                         }
                     }
                 }
@@ -608,33 +647,64 @@ fun PdfToolWorkspace(
                         }
 
                         "rotate" -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(90, 180, 270).forEach { d ->
-                                    ElasticPill(label = "${d}°", selected = rotateDeg == d, onClick = { rotateDeg = d })
+                            Text("Individual Page Rotation", style = MaterialTheme.typography.titleMedium)
+                            val rotatedSummary = remember(pageRotations) {
+                                pageRotations.entries
+                                    .sortedBy { it.key }
+                                    .joinToString(", ") { (p, deg) -> "P$p (${deg}°)" }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = if (pageRotations.isEmpty()) {
+                                            "No pages rotated yet"
+                                        } else {
+                                            "Rotated ${pageRotations.size} page(s): $rotatedSummary"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = "Use ↺ or ↻ on any page card above to rotate only that page — other pages stay unchanged.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    )
                                 }
                             }
-                            OutlinedTextField(
-                                value = pageRange,
-                                onValueChange = { pageRange = it },
-                                label = { Text("Pages (blank = all pages)") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true
-                            )
-                            ElasticButton(
-                                text = "Rotate & Export PDF",
+                            MorphingProgressButton(
+                                text = if (pageRotations.isEmpty()) "Rotate a Page to Export"
+                                else "Export Rotated PDF (${pageRotations.size} page${if (pageRotations.size == 1) "" else "s"})",
                                 icon = Icons.Rounded.Share,
-                                enabled = selectedPdfs.isNotEmpty(),
+                                state = exportState,
+                                progress = exportProgress,
+                                enabled = selectedPdfs.isNotEmpty() && pageRotations.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     scope.launch {
-                                        busy = true
+                                        exportState = MorphButtonState.RUNNING
+                                        exportProgress = 0.35f
                                         val sourceUri = selectedPdfs.first()
                                         val res = withContext(Dispatchers.IO) {
-                                            PdfEngine.rotatePages(context, sourceUri, rotateDeg, pageRange)
+                                            PdfEngine.rotatePagesIndividually(context, sourceUri, pageRotations)
                                         }
-                                        busy = false
-                                        res.onSuccess { exportPdfBytes(it, outputNameFor(sourceUri, "rotated")) }
-                                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                                        exportProgress = 0.95f
+                                        res.onSuccess { bytes ->
+                                            exportProgress = 1f
+                                            exportState = MorphButtonState.DONE
+                                            exportPdfBytes(bytes, outputNameFor(sourceUri, "rotated"))
+                                        }.onFailure {
+                                            exportState = MorphButtonState.IDLE
+                                            Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
+                                        }
+                                        delay(700)
+                                        exportState = MorphButtonState.IDLE
+                                        exportProgress = 0f
                                     }
                                 }
                             )
@@ -984,7 +1054,165 @@ private fun PdfSelectablePageCard(
 }
 
 /**
- * Full-Screen Pinch-to-Zoom & Pan PDF Page Inspector with Previous/Next navigation and in-viewer Remove/Restore.
+ * Interactive PDF Page Card for Rotate PDF mode with smooth shortest-path spring rotation,
+ * full-screen expand, angle badge, and per-page Rotate Left / Rotate Right controls.
+ */
+@Composable
+private fun PdfRotatablePageCard(
+    pageNum: Int,
+    bitmap: Bitmap,
+    rotationDeg: Int,
+    onExpandFullScreen: () -> Unit,
+    onRotateLeft: () -> Unit,
+    onRotateRight: () -> Unit
+) {
+    val isRotated = rotationDeg != 0
+    val borderColor by animateColorAsState(
+        targetValue = if (isRotated) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        label = "rotPageBorder"
+    )
+    val visualRotation = remember(pageNum) {
+        androidx.compose.animation.core.Animatable(rotationDeg.toFloat())
+    }
+    LaunchedEffect(rotationDeg) {
+        val current = visualRotation.value
+        val targetMod = rotationDeg.mod(360).toFloat()
+        val currentMod = ((current % 360f) + 360f) % 360f
+        var shortestDelta = targetMod - currentMod
+        if (shortestDelta > 180f) shortestDelta -= 360f
+        if (shortestDelta < -180f) shortestDelta += 360f
+        if (kotlin.math.abs(shortestDelta) > 0.1f) {
+            visualRotation.animateTo(
+                targetValue = current + shortestDelta,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f)
+            )
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (isRotated) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(if (isRotated) 1.5.dp else 1.dp, borderColor),
+        modifier = Modifier.width(146.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(172.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(androidx.compose.ui.graphics.Color.White)
+                    .clickable(onClick = onExpandFullScreen)
+            ) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Page $pageNum — tap to expand full screen",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationZ = visualRotation.value },
+                    contentScale = ContentScale.Fit
+                )
+
+                // Top-left rotation angle badge when rotated
+                if (isRotated) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = "${rotationDeg}°",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                // Top-right Full-Screen Expand icon pill
+                Surface(
+                    shape = CircleShape,
+                    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.62f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(28.dp)
+                        .clickable(onClick = onExpandFullScreen)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = "Expand page $pageNum full screen",
+                            tint = androidx.compose.ui.graphics.Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Page $pageNum",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isRotated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (isRotated) FontWeight.Bold else FontWeight.Medium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onRotateLeft)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.RotateLeft,
+                                contentDescription = "Rotate page $pageNum left",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onRotateRight)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.RotateRight,
+                                contentDescription = "Rotate page $pageNum right",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-Screen Pinch-to-Zoom & Pan PDF Page Inspector with Previous/Next navigation and in-viewer Rotate or Remove/Restore.
  */
 @Composable
 private fun FullScreenPdfPageDialog(
@@ -992,19 +1220,41 @@ private fun FullScreenPdfPageDialog(
     thumbnails: List<Bitmap>,
     currentIndex: Int,
     removedPages: Set<Int>,
+    pageRotations: Map<Int, Int> = emptyMap(),
+    rotateMode: Boolean = false,
     onNavigatePage: (Int) -> Unit,
     onToggleRemovePage: (Int) -> Unit,
+    onRotatePage: ((Int, Int) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val pageNum = currentIndex + 1
     val isRemoved = pageNum in removedPages
+    val pageRotation = pageRotations[pageNum] ?: 0
     val fallbackThumb = thumbnails.getOrNull(currentIndex)
 
     var hiResBitmap by remember(currentIndex, pdfUri) { mutableStateOf<Bitmap?>(null) }
     var loadingHiRes by remember(currentIndex, pdfUri) { mutableStateOf(pdfUri != null) }
     var zoom by remember(currentIndex) { mutableFloatStateOf(1f) }
     var pan by remember(currentIndex) { mutableStateOf(Offset.Zero) }
+
+    val visualRotation = remember(currentIndex) {
+        androidx.compose.animation.core.Animatable(pageRotation.toFloat())
+    }
+    LaunchedEffect(pageRotation, currentIndex) {
+        val current = visualRotation.value
+        val targetMod = pageRotation.mod(360).toFloat()
+        val currentMod = ((current % 360f) + 360f) % 360f
+        var shortestDelta = targetMod - currentMod
+        if (shortestDelta > 180f) shortestDelta -= 360f
+        if (shortestDelta < -180f) shortestDelta += 360f
+        if (kotlin.math.abs(shortestDelta) > 0.1f) {
+            visualRotation.animateTo(
+                targetValue = current + shortestDelta,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 280f)
+            )
+        }
+    }
 
     LaunchedEffect(currentIndex, pdfUri) {
         if (pdfUri == null) {
@@ -1045,7 +1295,9 @@ private fun FullScreenPdfPageDialog(
                         color = androidx.compose.ui.graphics.Color.White
                     )
                     Text(
-                        text = if (loadingHiRes) "Sharpening high-res render…" else "Pinch to zoom (${"%.1f".format(zoom)}×)",
+                        text = if (loadingHiRes) "Sharpening high-res render…"
+                        else "Pinch to zoom (${"%.1f".format(zoom)}×)" +
+                            if (pageRotation != 0) " • ${pageRotation}°" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f)
                     )
@@ -1104,6 +1356,7 @@ private fun FullScreenPdfPageDialog(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
+                                rotationZ = visualRotation.value
                                 scaleX = zoom
                                 scaleY = zoom
                                 translationX = pan.x
@@ -1112,7 +1365,7 @@ private fun FullScreenPdfPageDialog(
                         contentScale = ContentScale.Fit
                     )
                 }
-                if (isRemoved) {
+                if (!rotateMode && isRemoved) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.error,
@@ -1128,7 +1381,7 @@ private fun FullScreenPdfPageDialog(
                 }
             }
 
-            // Bottom bar: Prev | Remove / Restore Page | Next
+            // Bottom bar: Prev | Rotate Left/Right OR Remove/Restore Page | Next
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1149,12 +1402,28 @@ private fun FullScreenPdfPageDialog(
                     )
                 }
 
-                ElasticButton(
-                    text = if (isRemoved) "Restore Page $pageNum" else "Remove Page $pageNum",
-                    icon = if (isRemoved) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.DeleteOutline,
-                    tonal = isRemoved,
-                    onClick = { onToggleRemovePage(pageNum) }
-                )
+                if (rotateMode && onRotatePage != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ElasticButton(
+                            text = "Left",
+                            icon = Icons.AutoMirrored.Rounded.RotateLeft,
+                            tonal = true,
+                            onClick = { onRotatePage(pageNum, -90) }
+                        )
+                        ElasticButton(
+                            text = "Right",
+                            icon = Icons.AutoMirrored.Rounded.RotateRight,
+                            onClick = { onRotatePage(pageNum, 90) }
+                        )
+                    }
+                } else {
+                    ElasticButton(
+                        text = if (isRemoved) "Restore Page $pageNum" else "Remove Page $pageNum",
+                        icon = if (isRemoved) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.DeleteOutline,
+                        tonal = isRemoved,
+                        onClick = { onToggleRemovePage(pageNum) }
+                    )
+                }
 
                 IconButton(
                     onClick = { onNavigatePage(currentIndex + 1) },
