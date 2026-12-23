@@ -409,4 +409,35 @@ class OmniKitEnginesTest {
         )
         assertEquals(mapOf(1 to 90, 3 to 270), normRot)
     }
+
+    @Test
+    fun atsResumeFormattingAndDefaultsWorkCorrectly() {
+        // Default request starts completely empty (no pre-filled sample data)
+        val empty = com.omnikit.app.engines.ResumeRequest()
+        assertFalse(empty.hasAnyContent())
+        assertFalse(com.omnikit.app.engines.ResumeExperienceItem(id = "e1").hasContent())
+        assertFalse(com.omnikit.app.engines.ResumeEducationItem(id = "ed1").hasContent())
+
+        // Month & year range formatting covers Present, full ranges, year-only, and blank
+        assertEquals("Mar 2022 - Present", PdfEngine.formatMonthYearRange("Mar", "2022", "", "", isPresent = true))
+        assertEquals("Sep 2018 - May 2022", PdfEngine.formatMonthYearRange("Sep", "2018", "May", "2022", isPresent = false))
+        assertEquals("2020 - 2023", PdfEngine.formatMonthYearRange("", "2020", "", "2023", isPresent = false))
+        assertEquals("Present", PdfEngine.formatMonthYearRange("", "", "", "", isPresent = true))
+        assertEquals("", PdfEngine.formatMonthYearRange("", "", "", "", isPresent = false))
+        assertEquals(12, PdfEngine.RESUME_MONTHS.size)
+
+        // WinAnsi sanitization cleanly normalizes smart dashes, quotes, and bullets
+        assertEquals("- Built 'fast' PDF - 2x", PdfEngine.sanitizePdfText("• Built \u2018fast\u2019 PDF \u2013 2x"))
+
+        // Request with multiple experiences & educations reports hasAnyContent = true
+        val populated = com.omnikit.app.engines.ResumeRequest(
+            experiences = listOf(
+                com.omnikit.app.engines.ResumeExperienceItem(id = "e1", title = "Engineer", startMonth = "Mar", startYear = "2022", isPresent = true)
+            ),
+            educations = listOf(
+                com.omnikit.app.engines.ResumeEducationItem(id = "ed1", degree = "B.S. CS", startMonth = "Sep", startYear = "2018", endMonth = "May", endYear = "2022")
+            )
+        )
+        assertTrue(populated.hasAnyContent())
+    }
 }

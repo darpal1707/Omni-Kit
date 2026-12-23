@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import com.omnikit.app.engines.BusinessDocRequest
 import com.omnikit.app.engines.LineItemData
 import com.omnikit.app.engines.PdfEngine
-import com.omnikit.app.engines.ResumeRequest
 import com.omnikit.app.model.ToolDefinition
 import com.omnikit.app.ui.components.ElasticButton
 import com.omnikit.app.ui.components.ElasticPill
@@ -313,59 +312,6 @@ fun BusinessToolWorkspace(tool: ToolDefinition) {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun CareerResumeWorkspace(tool: ToolDefinition) {
-    val context = LocalContext.current
-    var fullName by remember { mutableStateOf("Alex Morgan") }
-    var roleTitle by remember { mutableStateOf("Senior Android Engineer") }
-    var contact by remember { mutableStateOf("alex@example.com · San Francisco, CA · github.com/alexmorgan") }
-    var summary by remember { mutableStateOf("Android engineer specializing in Jetpack Compose, Material 3 Expressive interfaces, and privacy-first offline mobile architectures.") }
-    var experience by remember {
-        mutableStateOf(
-            "Staff Android Developer · PixelCraft (2023 – Present)\n" +
-                "- Architected on-device PDF and media processing pipelines serving 2M+ users.\n" +
-                "- Cut cold startup time by 38% and achieved 99.95% crash-free sessions.\n\n" +
-                "Android Engineer · Nimbus Labs (2020 – 2023)\n" +
-                "- Led migration to Kotlin Coroutines, Flow, and Jetpack Compose."
-        )
-    }
-    var education by remember { mutableStateOf("B.S. Computer Science · University of California (2016 – 2020)") }
-    var skills by remember { mutableStateOf("Kotlin, Jetpack Compose, Material 3, Android SDK, Coroutines, Room, SQLite, CI/CD, Git") }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text("ATS-Friendly Resume Builder", style = MaterialTheme.typography.headlineSmall)
-            Text("Edit sections below and export a clean single-column recruiter-ready PDF locally.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        item { OutlinedTextField(fullName, { fullName = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-        item { OutlinedTextField(roleTitle, { roleTitle = it }, label = { Text("Target Role / Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-        item { OutlinedTextField(contact, { contact = it }, label = { Text("Contact Line") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-        item { OutlinedTextField(summary, { summary = it }, label = { Text("Professional Summary") }, modifier = Modifier.fillMaxWidth().height(100.dp)) }
-        item { OutlinedTextField(experience, { experience = it }, label = { Text("Work Experience") }, modifier = Modifier.fillMaxWidth().height(150.dp)) }
-        item { OutlinedTextField(education, { education = it }, label = { Text("Education") }, modifier = Modifier.fillMaxWidth().height(80.dp)) }
-        item { OutlinedTextField(skills, { skills = it }, label = { Text("Skills") }, modifier = Modifier.fillMaxWidth().height(85.dp)) }
-        item {
-            ElasticButton(
-                text = "Export ATS Resume as PDF",
-                icon = Icons.Rounded.PictureAsPdf,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    val bytes = PdfEngine.generateResumePdf(
-                        ResumeRequest(fullName, roleTitle, contact, summary, experience, education, skills)
-                    )
-                    val file = FileExportHelper.exportFile(context, "Resume_${fullName.replace(" ", "_")}.pdf", bytes)
-                    FileExportHelper.shareFile(context, file, "application/pdf")
-                    Toast.makeText(context, "ATS Resume PDF exported!", Toast.LENGTH_SHORT).show()
-                }
-            )
         }
     }
 }

@@ -53,16 +53,69 @@ data class BusinessDocRequest(
     val items: List<LineItemData>
 )
 
+data class ResumeExperienceItem(
+    val id: String,
+    val title: String = "",
+    val company: String = "",
+    val startMonth: String = "",
+    val startYear: String = "",
+    val endMonth: String = "",
+    val endYear: String = "",
+    val isPresent: Boolean = false,
+    val description: String = ""
+) {
+    fun hasContent(): Boolean =
+        title.isNotBlank() ||
+            company.isNotBlank() ||
+            startMonth.isNotBlank() ||
+            startYear.isNotBlank() ||
+            endMonth.isNotBlank() ||
+            endYear.isNotBlank() ||
+            isPresent ||
+            description.isNotBlank()
+}
+
+data class ResumeEducationItem(
+    val id: String,
+    val degree: String = "",
+    val institution: String = "",
+    val startMonth: String = "",
+    val startYear: String = "",
+    val endMonth: String = "",
+    val endYear: String = "",
+    val isPresent: Boolean = false,
+    val details: String = ""
+) {
+    fun hasContent(): Boolean =
+        degree.isNotBlank() ||
+            institution.isNotBlank() ||
+            startMonth.isNotBlank() ||
+            startYear.isNotBlank() ||
+            endMonth.isNotBlank() ||
+            endYear.isNotBlank() ||
+            isPresent ||
+            details.isNotBlank()
+}
+
 data class ResumeRequest(
-    val fullName: String,
-    val roleTitle: String,
-    val contactLine: String,
-    val summary: String,
-    val experience: String,
-    val education: String,
-    val skills: String,
-    val accentHex: String = "#673AB7"
-)
+    val fullName: String = "",
+    val roleTitle: String = "",
+    val contactLine: String = "",
+    val summary: String = "",
+    val experiences: List<ResumeExperienceItem> = emptyList(),
+    val educations: List<ResumeEducationItem> = emptyList(),
+    val skills: String = "",
+    val accentHex: String = "#1F2937"
+) {
+    fun hasAnyContent(): Boolean =
+        fullName.isNotBlank() ||
+            roleTitle.isNotBlank() ||
+            contactLine.isNotBlank() ||
+            summary.isNotBlank() ||
+            experiences.any { it.hasContent() } ||
+            educations.any { it.hasContent() } ||
+            skills.isNotBlank()
+}
 
 sealed class PdfStudioPageSource {
     data class FromPdf(val uri: Uri, val pageIndexZeroBased: Int, val docName: String) : PdfStudioPageSource()
@@ -850,54 +903,587 @@ object PdfEngine {
         return baos.toByteArray()
     }
 
-    fun generateResumePdf(req: ResumeRequest): ByteArray {
-        val doc = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-        val page = doc.startPage(pageInfo)
-        val c = page.canvas
+    val RESUME_MONTHS: List<String> = listOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    )
 
-        val accent = runCatching { Color.parseColor(req.accentHex) }.getOrDefault(Color.parseColor("#673AB7"))
-        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#181424"); textSize = 26f; isFakeBoldText = true }
-        val rolePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; textSize = 14f; isFakeBoldText = true }
-        val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#575066"); textSize = 10.5f }
-        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; textSize = 12.5f; isFakeBoldText = true }
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2B2635"); textSize = 11f }
-        val rulePaint = Paint().apply { color = accent; strokeWidth = 1.5f }
+    fun formatMonthYearRange(
+        startMonth: String,
+        startYear: String,
+        endMonth: String,
+        endYear: String,
+        isPresent: Boolean
+    ): String {
+        val start = listOf(startMonth.trim(), startYear.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+        val end = if (isPresent) {
+            "Present"
+        } else {
+            listOf(endMonth.trim(), endYear.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+        }
+        return when {
+            start.isNotEmpty() && end.isNotEmpty() -> "$start - $end"
+            start.isNotEmpty() -> start
+            end.isNotEmpty() -> end
+            else -> ""
+        }
+    }
 
-        var y = 62f
-        c.drawText(req.fullName, 44f, y, namePaint); y += 22f
-        c.drawText(req.roleTitle, 44f, y, rolePaint); y += 18f
-        c.drawText(req.contactLine, 44f, y, contactPaint); y += 14f
-        c.drawLine(44f, y, 551f, y, rulePaint); y += 26f
-
-        fun drawSection(title: String, content: String) {
-            if (content.isBlank() || y > 780f) return
-            c.drawText(title.uppercase(), 44f, y, sectionPaint); y += 18f
-            for (raw in content.lines()) {
-                val words = raw.split(" ")
-                var cur = ""
-                for (w in words) {
-                    val test = if (cur.isEmpty()) w else "$cur $w"
-                    if (bodyPaint.measureText(test) > 505f && cur.isNotEmpty()) {
-                        c.drawText(cur, 44f, y, bodyPaint); y += 15f; cur = w
-                    } else cur = test
-                }
-                if (cur.isNotEmpty() && y <= 800f) {
-                    c.drawText(cur, 44f, y, bodyPaint); y += 15f
-                }
+    internal fun sanitizePdfText(text: String): String {
+        val normalized = text
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .replace('\t', ' ')
+            .replace('\u00A0', ' ')
+            .replace('\u2013', '-')
+            .replace('\u2014', '-')
+            .replace('\u2018', '\'')
+            .replace('\u2019', '\'')
+            .replace('\u201C', '"')
+            .replace('\u201D', '"')
+            .replace('\u2022', '-')
+            .replace('\u00B7', '|')
+        val sb = StringBuilder(normalized.length)
+        for (ch in normalized) {
+            when {
+                ch == '\n' -> sb.append(ch)
+                ch.code in 0x20..0x7E -> sb.append(ch)
+                ch.code in 0xA0..0xFF -> sb.append(ch)
+                else -> sb.append(' ')
             }
-            y += 12f
+        }
+        return sb.toString()
+    }
+
+    private enum class ResumeTextStyle {
+        REGULAR,
+        BOLD,
+        ITALIC
+    }
+
+    private sealed class ResumeDrawOp {
+        data class Text(
+            val x: Float,
+            val y: Float,
+            val text: String,
+            val sizePt: Float,
+            val style: ResumeTextStyle,
+            val rgb: Triple<Int, Int, Int>,
+            val alignRight: Boolean = false
+        ) : ResumeDrawOp()
+
+        data class Line(
+            val x1: Float,
+            val y1: Float,
+            val x2: Float,
+            val y2: Float,
+            val widthPt: Float,
+            val rgb: Triple<Int, Int, Int>
+        ) : ResumeDrawOp()
+    }
+
+    private fun parseHexRgb(
+        hex: String,
+        fallback: Triple<Int, Int, Int> = Triple(31, 41, 55)
+    ): Triple<Int, Int, Int> {
+        val clean = hex.trim().removePrefix("#")
+        if (clean.length != 6) return fallback
+        val r = clean.substring(0, 2).toIntOrNull(16) ?: return fallback
+        val g = clean.substring(2, 4).toIntOrNull(16) ?: return fallback
+        val b = clean.substring(4, 6).toIntOrNull(16) ?: return fallback
+        return Triple(r, g, b)
+    }
+
+    private fun estimateHelveticaWidthPt(text: String, sizePt: Float, style: ResumeTextStyle): Float {
+        var units = 0f
+        for (ch in text) {
+            units += when (ch) {
+                ' ', 'i', 'l', 'I', '.', ',', ':', ';', '!', '|', '\'', '`' -> 0.29f
+                'f', 'j', 'r', 't', '(', ')', '[', ']', '-', '/' -> 0.36f
+                'm', 'w', 'M', 'W', '@', '%' -> 0.84f
+                in 'A'..'Z' -> 0.68f
+                else -> 0.55f
+            }
+        }
+        val weightFactor = if (style == ResumeTextStyle.BOLD) 1.05f else 1.0f
+        return units * sizePt * weightFactor
+    }
+
+    private fun wrapTextToWidth(
+        rawLine: String,
+        maxWidthPt: Float,
+        sizePt: Float,
+        style: ResumeTextStyle
+    ): List<String> {
+        val trimmed = rawLine.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val words = trimmed.split(Regex("\\s+"))
+        val out = mutableListOf<String>()
+        var current = ""
+        for (word in words) {
+            val candidate = if (current.isEmpty()) word else "$current $word"
+            if (estimateHelveticaWidthPt(candidate, sizePt, style) <= maxWidthPt || current.isEmpty()) {
+                current = candidate
+            } else {
+                out.add(current)
+                current = word
+            }
+        }
+        if (current.isNotEmpty()) out.add(current)
+        return out
+    }
+
+    private fun buildResumeBlueprint(): ResumeRequest = ResumeRequest(
+        fullName = "Your Full Name",
+        roleTitle = "Target Role / Professional Title",
+        contactLine = "email@example.com | (555) 123-4567 | City, State | linkedin.com/in/yourname",
+        summary = "Write a concise 2-3 sentence summary highlighting your core experience, technical strengths, and measurable impact.",
+        experiences = listOf(
+            ResumeExperienceItem(
+                id = "bp_exp_1",
+                title = "Work Title",
+                company = "Company Name",
+                startMonth = "Mar",
+                startYear = "2022",
+                isPresent = true,
+                description = "- Lead key initiatives and deliver measurable business results.\n- Collaborate cross-functionally to ship reliable, scalable solutions."
+            )
+        ),
+        educations = listOf(
+            ResumeEducationItem(
+                id = "bp_edu_1",
+                degree = "Degree / Program",
+                institution = "University or Institution",
+                startMonth = "Sep",
+                startYear = "2018",
+                endMonth = "May",
+                endYear = "2022",
+                details = "GPA, honors, or relevant coursework"
+            )
+        ),
+        skills = "Skill One, Skill Two, Skill Three, Skill Four, Skill Five",
+        accentHex = "#64748B"
+    )
+
+    private fun layoutResumePages(
+        req: ResumeRequest,
+        useBlueprintWhenEmpty: Boolean
+    ): List<List<ResumeDrawOp>> {
+        val isBlueprint = useBlueprintWhenEmpty && !req.hasAnyContent()
+        val active = if (isBlueprint) buildResumeBlueprint() else req
+
+        val pageWidth = 595f
+        val pageHeight = 842f
+        val marginX = 44f
+        val rightX = pageWidth - marginX
+        val contentWidth = rightX - marginX
+        val topMargin = 50f
+        val bottomMargin = 48f
+
+        val accentRgb = if (isBlueprint) Triple(148, 163, 184) else parseHexRgb(active.accentHex)
+        val inkDark = if (isBlueprint) Triple(148, 163, 184) else Triple(20, 18, 31)
+        val inkBody = if (isBlueprint) Triple(160, 174, 192) else Triple(38, 35, 50)
+        val inkMuted = if (isBlueprint) Triple(175, 186, 200) else Triple(88, 83, 102)
+        val subtleRule = if (isBlueprint) Triple(226, 232, 240) else Triple(216, 220, 230)
+
+        val pages = mutableListOf<MutableList<ResumeDrawOp>>(mutableListOf())
+        var curPage = pages.first()
+        var y = topMargin
+
+        fun ensureSpace(neededHeight: Float) {
+            if (y + neededHeight > pageHeight - bottomMargin) {
+                curPage = mutableListOf()
+                pages.add(curPage)
+                y = topMargin
+            }
         }
 
-        drawSection("Professional Summary", req.summary)
-        drawSection("Experience", req.experience)
-        drawSection("Education", req.education)
-        drawSection("Skills", req.skills)
+        fun drawSectionHeader(title: String) {
+            ensureSpace(34f)
+            curPage.add(
+                ResumeDrawOp.Text(
+                    x = marginX,
+                    y = y,
+                    text = title.uppercase(),
+                    sizePt = 10.5f,
+                    style = ResumeTextStyle.BOLD,
+                    rgb = accentRgb
+                )
+            )
+            y += 5f
+            curPage.add(
+                ResumeDrawOp.Line(
+                    x1 = marginX,
+                    y1 = y,
+                    x2 = rightX,
+                    y2 = y,
+                    widthPt = 0.75f,
+                    rgb = subtleRule
+                )
+            )
+            y += 14f
+        }
 
-        doc.finishPage(page)
-        val baos = ByteArrayOutputStream()
-        doc.writeTo(baos)
-        doc.close()
-        return baos.toByteArray()
+        fun drawWrappedBody(
+            rawText: String,
+            sizePt: Float = 10f,
+            lineStep: Float = 13.8f,
+            color: Triple<Int, Int, Int> = inkBody
+        ) {
+            for (rawLine in rawText.lines()) {
+                val trimmed = rawLine.trim()
+                if (trimmed.isEmpty()) {
+                    y += 4f
+                    continue
+                }
+                val isBullet = trimmed.startsWith("-") || trimmed.startsWith("*") || trimmed.startsWith("•")
+                if (isBullet) {
+                    val bulletBody = trimmed.drop(1).trim()
+                    val wrapped = wrapTextToWidth(bulletBody, contentWidth - 14f, sizePt, ResumeTextStyle.REGULAR)
+                    wrapped.forEachIndexed { idx, line ->
+                        ensureSpace(lineStep)
+                        if (idx == 0) {
+                            curPage.add(
+                                ResumeDrawOp.Text(
+                                    x = marginX + 2f,
+                                    y = y,
+                                    text = "-",
+                                    sizePt = sizePt,
+                                    style = ResumeTextStyle.BOLD,
+                                    rgb = accentRgb
+                                )
+                            )
+                        }
+                        curPage.add(
+                            ResumeDrawOp.Text(
+                                x = marginX + 12f,
+                                y = y,
+                                text = line,
+                                sizePt = sizePt,
+                                style = ResumeTextStyle.REGULAR,
+                                rgb = color
+                            )
+                        )
+                        y += lineStep
+                    }
+                } else {
+                    val wrapped = wrapTextToWidth(trimmed, contentWidth, sizePt, ResumeTextStyle.REGULAR)
+                    for (line in wrapped) {
+                        ensureSpace(lineStep)
+                        curPage.add(
+                            ResumeDrawOp.Text(
+                                x = marginX,
+                                y = y,
+                                text = line,
+                                sizePt = sizePt,
+                                style = ResumeTextStyle.REGULAR,
+                                rgb = color
+                            )
+                        )
+                        y += lineStep
+                    }
+                }
+            }
+        }
+
+        // Header block
+        val hasHeader = active.fullName.isNotBlank() || active.roleTitle.isNotBlank() || active.contactLine.isNotBlank()
+        if (hasHeader) {
+            if (active.fullName.isNotBlank()) {
+                for (line in wrapTextToWidth(active.fullName, contentWidth, 22f, ResumeTextStyle.BOLD)) {
+                    ensureSpace(24f)
+                    curPage.add(
+                        ResumeDrawOp.Text(
+                            x = marginX,
+                            y = y,
+                            text = line,
+                            sizePt = 22f,
+                            style = ResumeTextStyle.BOLD,
+                            rgb = inkDark
+                        )
+                    )
+                    y += 22f
+                }
+            }
+            if (active.roleTitle.isNotBlank()) {
+                for (line in wrapTextToWidth(active.roleTitle, contentWidth, 12.5f, ResumeTextStyle.BOLD)) {
+                    ensureSpace(16f)
+                    curPage.add(
+                        ResumeDrawOp.Text(
+                            x = marginX,
+                            y = y,
+                            text = line,
+                            sizePt = 12.5f,
+                            style = ResumeTextStyle.BOLD,
+                            rgb = accentRgb
+                        )
+                    )
+                    y += 16f
+                }
+            }
+            if (active.contactLine.isNotBlank()) {
+                for (line in wrapTextToWidth(active.contactLine, contentWidth, 9.5f, ResumeTextStyle.REGULAR)) {
+                    ensureSpace(13f)
+                    curPage.add(
+                        ResumeDrawOp.Text(
+                            x = marginX,
+                            y = y,
+                            text = line,
+                            sizePt = 9.5f,
+                            style = ResumeTextStyle.REGULAR,
+                            rgb = inkMuted
+                        )
+                    )
+                    y += 13f
+                }
+            }
+            y += 2f
+            curPage.add(
+                ResumeDrawOp.Line(
+                    x1 = marginX,
+                    y1 = y,
+                    x2 = rightX,
+                    y2 = y,
+                    widthPt = 1.6f,
+                    rgb = accentRgb
+                )
+            )
+            y += 20f
+        }
+
+        // Professional Summary
+        if (active.summary.isNotBlank()) {
+            drawSectionHeader("Professional Summary")
+            drawWrappedBody(active.summary)
+            y += 10f
+        }
+
+        // Work Experience
+        val filledExperiences = active.experiences.filter { it.hasContent() }
+        if (filledExperiences.isNotEmpty()) {
+            drawSectionHeader("Work Experience")
+            filledExperiences.forEachIndexed { idx, exp ->
+                ensureSpace(32f)
+                val dateRange = formatMonthYearRange(
+                    exp.startMonth, exp.startYear, exp.endMonth, exp.endYear, exp.isPresent
+                )
+                val dateWidth = if (dateRange.isNotEmpty()) {
+                    estimateHelveticaWidthPt(dateRange, 9.5f, ResumeTextStyle.BOLD) + 12f
+                } else 0f
+                val headingLeft = buildString {
+                    append(exp.title.trim())
+                    if (exp.company.isNotBlank()) {
+                        if (isNotEmpty()) append(" | ")
+                        append(exp.company.trim())
+                    }
+                }.ifBlank { "Role" }
+                val availableLeft = (contentWidth - dateWidth).coerceAtLeast(180f)
+                val headingLines = wrapTextToWidth(headingLeft, availableLeft, 11f, ResumeTextStyle.BOLD)
+                headingLines.forEachIndexed { lineIdx, line ->
+                    ensureSpace(15f)
+                    curPage.add(
+                        ResumeDrawOp.Text(
+                            x = marginX,
+                            y = y,
+                            text = line,
+                            sizePt = 11f,
+                            style = ResumeTextStyle.BOLD,
+                            rgb = inkDark
+                        )
+                    )
+                    if (lineIdx == 0 && dateRange.isNotEmpty()) {
+                        curPage.add(
+                            ResumeDrawOp.Text(
+                                x = rightX,
+                                y = y,
+                                text = dateRange,
+                                sizePt = 9.5f,
+                                style = ResumeTextStyle.BOLD,
+                                rgb = inkMuted,
+                                alignRight = true
+                            )
+                        )
+                    }
+                    y += 14.5f
+                }
+                if (exp.description.isNotBlank()) {
+                    drawWrappedBody(exp.description)
+                }
+                if (idx < filledExperiences.lastIndex) {
+                    y += 8f
+                }
+            }
+            y += 10f
+        }
+
+        // Education
+        val filledEducations = active.educations.filter { it.hasContent() }
+        if (filledEducations.isNotEmpty()) {
+            drawSectionHeader("Education")
+            filledEducations.forEachIndexed { idx, edu ->
+                ensureSpace(28f)
+                val dateRange = formatMonthYearRange(
+                    edu.startMonth, edu.startYear, edu.endMonth, edu.endYear, edu.isPresent
+                )
+                val dateWidth = if (dateRange.isNotEmpty()) {
+                    estimateHelveticaWidthPt(dateRange, 9.5f, ResumeTextStyle.BOLD) + 12f
+                } else 0f
+                val headingLeft = buildString {
+                    append(edu.degree.trim())
+                    if (edu.institution.isNotBlank()) {
+                        if (isNotEmpty()) append(" | ")
+                        append(edu.institution.trim())
+                    }
+                }.ifBlank { "Education" }
+                val availableLeft = (contentWidth - dateWidth).coerceAtLeast(180f)
+                val headingLines = wrapTextToWidth(headingLeft, availableLeft, 11f, ResumeTextStyle.BOLD)
+                headingLines.forEachIndexed { lineIdx, line ->
+                    ensureSpace(15f)
+                    curPage.add(
+                        ResumeDrawOp.Text(
+                            x = marginX,
+                            y = y,
+                            text = line,
+                            sizePt = 11f,
+                            style = ResumeTextStyle.BOLD,
+                            rgb = inkDark
+                        )
+                    )
+                    if (lineIdx == 0 && dateRange.isNotEmpty()) {
+                        curPage.add(
+                            ResumeDrawOp.Text(
+                                x = rightX,
+                                y = y,
+                                text = dateRange,
+                                sizePt = 9.5f,
+                                style = ResumeTextStyle.BOLD,
+                                rgb = inkMuted,
+                                alignRight = true
+                            )
+                        )
+                    }
+                    y += 14.5f
+                }
+                if (edu.details.isNotBlank()) {
+                    drawWrappedBody(edu.details, sizePt = 9.8f, lineStep = 13.5f, color = inkMuted)
+                }
+                if (idx < filledEducations.lastIndex) {
+                    y += 7f
+                }
+            }
+            y += 10f
+        }
+
+        // Skills
+        if (active.skills.isNotBlank()) {
+            drawSectionHeader("Skills")
+            drawWrappedBody(active.skills)
+        }
+
+        return pages
+    }
+
+    /**
+     * Renders crisp A4 preview page bitmaps matching the exact layout & page breaks of [generateResumePdf].
+     * When all fields are empty and [useBlueprintWhenEmpty] is true, draws a subtle blueprint preview
+     * while keeping all user input fields completely blank.
+     */
+    fun renderResumePreviewPages(
+        req: ResumeRequest,
+        widthPx: Int = 794,
+        heightPx: Int = 1123,
+        useBlueprintWhenEmpty: Boolean = true
+    ): List<Bitmap> {
+        val pages = layoutResumePages(req, useBlueprintWhenEmpty = useBlueprintWhenEmpty)
+        val scale = widthPx / 595f
+        val sansRegular = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.NORMAL)
+        val sansBold = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
+        val sansItalic = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.ITALIC)
+
+        return pages.map { ops ->
+            val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(Color.WHITE)
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+            for (op in ops) {
+                when (op) {
+                    is ResumeDrawOp.Text -> {
+                        textPaint.color = Color.rgb(op.rgb.first, op.rgb.second, op.rgb.third)
+                        textPaint.textSize = op.sizePt * scale
+                        textPaint.typeface = when (op.style) {
+                            ResumeTextStyle.REGULAR -> sansRegular
+                            ResumeTextStyle.BOLD -> sansBold
+                            ResumeTextStyle.ITALIC -> sansItalic
+                        }
+                        textPaint.textAlign = if (op.alignRight) Paint.Align.RIGHT else Paint.Align.LEFT
+                        canvas.drawText(op.text, op.x * scale, op.y * scale, textPaint)
+                    }
+                    is ResumeDrawOp.Line -> {
+                        linePaint.color = Color.rgb(op.rgb.first, op.rgb.second, op.rgb.third)
+                        linePaint.strokeWidth = (op.widthPt * scale).coerceAtLeast(1f)
+                        canvas.drawLine(op.x1 * scale, op.y1 * scale, op.x2 * scale, op.y2 * scale, linePaint)
+                    }
+                }
+            }
+            bmp
+        }
+    }
+
+    /**
+     * Generates a genuine multi-page, selectable-text ATS-friendly A4 PDF using PDFBox.
+     */
+    fun generateResumePdf(req: ResumeRequest): ByteArray {
+        val pageHeight = 842f
+        val pages = layoutResumePages(req, useBlueprintWhenEmpty = false)
+        return PDDocument().use { doc ->
+            doc.documentInformation.title = "${req.fullName.trim().ifBlank { "ATS Resume" }} - Resume"
+            doc.documentInformation.creator = "OmniKit"
+
+            for (ops in pages) {
+                val page = PDPage(PDRectangle(595f, pageHeight))
+                doc.addPage(page)
+                PDPageContentStream(doc, page).use { cs ->
+                    for (op in ops) {
+                        when (op) {
+                            is ResumeDrawOp.Text -> {
+                                val safe = sanitizePdfText(op.text)
+                                if (safe.isEmpty()) continue
+                                val font = when (op.style) {
+                                    ResumeTextStyle.REGULAR -> PDType1Font.HELVETICA
+                                    ResumeTextStyle.BOLD -> PDType1Font.HELVETICA_BOLD
+                                    ResumeTextStyle.ITALIC -> PDType1Font.HELVETICA_OBLIQUE
+                                }
+                                val drawX = if (op.alignRight) {
+                                    val w = runCatching { font.getStringWidth(safe) / 1000f * op.sizePt }
+                                        .getOrElse { estimateHelveticaWidthPt(safe, op.sizePt, op.style) }
+                                    (op.x - w).coerceAtLeast(44f)
+                                } else {
+                                    op.x
+                                }
+                                val pdfY = pageHeight - op.y
+                                cs.beginText()
+                                cs.setFont(font, op.sizePt)
+                                cs.setNonStrokingColor(op.rgb.first, op.rgb.second, op.rgb.third)
+                                cs.newLineAtOffset(drawX, pdfY)
+                                cs.showText(safe)
+                                cs.endText()
+                            }
+                            is ResumeDrawOp.Line -> {
+                                cs.setStrokingColor(op.rgb.first, op.rgb.second, op.rgb.third)
+                                cs.setLineWidth(op.widthPt)
+                                cs.moveTo(op.x1, pageHeight - op.y1)
+                                cs.lineTo(op.x2, pageHeight - op.y2)
+                                cs.stroke()
+                            }
+                        }
+                    }
+                }
+            }
+            val baos = ByteArrayOutputStream()
+            doc.save(baos)
+            baos.toByteArray()
+        }
     }
 }

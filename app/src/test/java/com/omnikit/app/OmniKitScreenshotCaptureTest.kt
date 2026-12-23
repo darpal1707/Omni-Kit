@@ -494,4 +494,144 @@ class OmniKitScreenshotCaptureTest {
             )
         }
     }
+
+    @Test
+    fun captureAtsResumeBuilderEmptyForm() {
+        val tool = ToolCatalog.byId.getValue("resume_builder")
+        renderAndSave("16_ats_resume_builder.png", ThemeMode.LIGHT) {
+            com.omnikit.app.ui.tools.CareerResumeWorkspace(
+                tool = tool,
+                initialRequestOverride = null,
+                initialTabOverride = 0
+            )
+        }
+    }
+
+    @Test
+    fun captureAtsResumePdfPreview() {
+        val tool = ToolCatalog.byId.getValue("resume_builder")
+        val sampleReq = com.omnikit.app.engines.ResumeRequest(
+            fullName = "Jordan Taylor",
+            roleTitle = "Senior Android Engineer",
+            contactLine = "jordan@example.com | (555) 234-5678 | Austin, TX | github.com/jtaylor",
+            summary = "Product-focused Android engineer specializing in Jetpack Compose, offline-first media pipelines, and high-reliability mobile architectures.",
+            experiences = listOf(
+                com.omnikit.app.engines.ResumeExperienceItem(
+                    id = "exp_1",
+                    title = "Staff Android Engineer",
+                    company = "PixelCraft Labs",
+                    startMonth = "Mar",
+                    startYear = "2022",
+                    isPresent = true,
+                    description = "- Architected on-device PDF and media processing pipelines serving 2M+ users.\n- Reduced cold startup time by 38% and maintained 99.96% crash-free sessions."
+                ),
+                com.omnikit.app.engines.ResumeExperienceItem(
+                    id = "exp_2",
+                    title = "Android Engineer",
+                    company = "Nimbus Systems",
+                    startMonth = "Jun",
+                    startYear = "2019",
+                    endMonth = "Feb",
+                    endYear = "2022",
+                    description = "- Led migration of core checkout and catalog screens to Jetpack Compose.\n- Built automated visual regression testing suite across 40+ UI components."
+                )
+            ),
+            educations = listOf(
+                com.omnikit.app.engines.ResumeEducationItem(
+                    id = "edu_1",
+                    degree = "B.S. Computer Science",
+                    institution = "University of Texas at Austin",
+                    startMonth = "Sep",
+                    startYear = "2015",
+                    endMonth = "May",
+                    endYear = "2019",
+                    details = "GPA 3.88 | Dean's Honors List"
+                )
+            ),
+            skills = "Kotlin, Jetpack Compose, Material 3, Android SDK, Coroutines, Room, SQLite, PDFBox, CI/CD, Git",
+            accentHex = "#1E3A8A"
+        )
+        renderAndSave("17_ats_resume_pdf_preview.png", ThemeMode.LIGHT) {
+            com.omnikit.app.ui.tools.CareerResumeWorkspace(
+                tool = tool,
+                initialRequestOverride = sampleReq,
+                initialTabOverride = 1
+            )
+        }
+    }
+
+    @Test
+    fun atsResumePdfGenerationProducesSelectableText() {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(composeRule.activity.applicationContext)
+        val req = com.omnikit.app.engines.ResumeRequest(
+            fullName = "Jordan Taylor",
+            roleTitle = "Senior Android Engineer",
+            contactLine = "jordan@example.com | Austin, TX",
+            summary = "Offline-first Android engineer focused on Jetpack Compose and performance.",
+            experiences = listOf(
+                com.omnikit.app.engines.ResumeExperienceItem(
+                    id = "e1",
+                    title = "Staff Mobile Engineer",
+                    company = "Acme Corp",
+                    startMonth = "Mar",
+                    startYear = "2022",
+                    isPresent = true,
+                    description = "- Architected local PDF studio serving 2M users.\n- Cut cold start latency by 38%."
+                ),
+                com.omnikit.app.engines.ResumeExperienceItem(
+                    id = "e2",
+                    title = "Android Developer",
+                    company = "Nimbus Labs",
+                    startMonth = "Jun",
+                    startYear = "2019",
+                    endMonth = "Feb",
+                    endYear = "2022",
+                    description = "- Migrated legacy views to Jetpack Compose."
+                )
+            ),
+            educations = listOf(
+                com.omnikit.app.engines.ResumeEducationItem(
+                    id = "ed1",
+                    degree = "M.S. Computer Science",
+                    institution = "State Tech",
+                    startMonth = "Sep",
+                    startYear = "2017",
+                    endMonth = "May",
+                    endYear = "2019",
+                    details = "GPA 3.92"
+                ),
+                com.omnikit.app.engines.ResumeEducationItem(
+                    id = "ed2",
+                    degree = "B.S. Software Engineering",
+                    institution = "Metro University",
+                    startMonth = "Sep",
+                    startYear = "2013",
+                    endMonth = "May",
+                    endYear = "2017"
+                )
+            ),
+            skills = "Kotlin, Jetpack Compose, Material 3, PDFBox, CI/CD"
+        )
+
+        val previewPages = com.omnikit.app.engines.PdfEngine.renderResumePreviewPages(req)
+        org.junit.Assert.assertTrue(previewPages.isNotEmpty())
+        org.junit.Assert.assertEquals(794, previewPages.first().width)
+
+        val pdfBytes = com.omnikit.app.engines.PdfEngine.generateResumePdf(req)
+        org.junit.Assert.assertEquals("%PDF-", String(pdfBytes.copyOfRange(0, 5)))
+
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(pdfBytes).use { doc ->
+            org.junit.Assert.assertTrue(doc.numberOfPages >= 1)
+            val extracted = com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc)
+            org.junit.Assert.assertTrue(extracted.contains("Jordan Taylor"))
+            org.junit.Assert.assertTrue(extracted.contains("Staff Mobile Engineer"))
+            org.junit.Assert.assertTrue(extracted.contains("Mar 2022 - Present"))
+            org.junit.Assert.assertTrue(extracted.contains("Nimbus Labs"))
+            org.junit.Assert.assertTrue(extracted.contains("Jun 2019 - Feb 2022"))
+            org.junit.Assert.assertTrue(extracted.contains("M.S. Computer Science"))
+            org.junit.Assert.assertTrue(extracted.contains("Sep 2017 - May 2019"))
+            org.junit.Assert.assertTrue(extracted.contains("Metro University"))
+            org.junit.Assert.assertTrue(extracted.contains("Jetpack Compose"))
+        }
+    }
 }
