@@ -261,133 +261,186 @@ fun ImageToolWorkspace(
         }
 
         if (preview != null) {
+            val isFullEditor = tool.mode == "editor" || tool.mode == "batch"
+            val showFormatCard = isFullEditor || tool.mode in setOf("compress", "convert", "convert_png", "convert_jpg", "to_base64", "exif_strip")
+            val showFilters = isFullEditor || tool.mode == "filters"
+            val showRotateFlip = isFullEditor || tool.mode == "rotate"
+            val showCrop = isFullEditor || tool.mode == "crop"
+            val showResize = isFullEditor || tool.mode == "resize" || tool.mode.startsWith("social_")
+            val showWatermark = isFullEditor || tool.mode == "watermark"
+            val showScreenshotPad = isFullEditor || tool.mode == "screenshot"
+            val showRemoveBg = isFullEditor || tool.mode == "remove_bg"
+            val showAvatar = isFullEditor || tool.mode == "avatar"
+            val showPalette = isFullEditor || tool.mode == "palette"
+            val showExif = isFullEditor || tool.mode == "exif_inspect" || tool.mode == "exif_strip"
+
             // Format & Compression Quality (Velocity Tilt Scrubber)
-            item {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Export Format & Quality", style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("JPEG", "PNG", "WEBP").forEach { f ->
-                                ElasticPill(label = f, selected = format == f, onClick = { format = f })
+            if (showFormatCard) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Export Format & Quality", style = MaterialTheme.typography.titleMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("JPEG", "PNG", "WEBP").forEach { f ->
+                                    ElasticPill(label = f, selected = format == f, onClick = { format = f })
+                                }
                             }
-                        }
-                        if (format != "PNG") {
-                            VelocityTiltScrubber(
-                                value = quality.toFloat(),
-                                valueRange = 10f..100f,
-                                onValueChange = { quality = it.roundToInt() },
-                                labelFormatter = { "${it.roundToInt()}%" }
-                            )
+                            if (format != "PNG") {
+                                VelocityTiltScrubber(
+                                    value = quality.toFloat(),
+                                    valueRange = 10f..100f,
+                                    onValueChange = { quality = it.roundToInt() },
+                                    labelFormatter = { "${it.roundToInt()}%" }
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Filters, Adjustments, Transform & Studio controls
-            item {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Filters & Transform", style = MaterialTheme.typography.titleMedium)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(listOf("None", "Grayscale", "Sepia", "Warm", "Cool", "Vintage", "Invert")) { f ->
-                                ElasticPill(label = f, selected = filterPreset == f, onClick = { filterPreset = f })
+            // Filters, Adjustments, Transform & Studio controls (scoped to relevant tool)
+            if (showFilters || showRotateFlip || showCrop) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val heading = when {
+                                isFullEditor -> "Filters & Transform"
+                                showFilters -> "Filters & Adjustments"
+                                showRotateFlip -> "Rotate & Flip"
+                                else -> "Crop Aspect Ratio"
+                            }
+                            Text(heading, style = MaterialTheme.typography.titleMedium)
+                            if (showFilters) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(listOf("None", "Grayscale", "Sepia", "Warm", "Cool", "Vintage", "Invert")) { f ->
+                                        ElasticPill(label = f, selected = filterPreset == f, onClick = { filterPreset = f })
+                                    }
+                                }
+                            }
+                            if (showRotateFlip) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ElasticPill(
+                                        label = "Rotate +90°",
+                                        icon = Icons.Rounded.RotateRight,
+                                        selected = rotation != 0f,
+                                        onClick = { rotation = (rotation + 90f) % 360f }
+                                    )
+                                    ElasticPill(
+                                        label = "Flip H",
+                                        icon = Icons.Rounded.Flip,
+                                        selected = flipH,
+                                        onClick = { flipH = !flipH }
+                                    )
+                                    ElasticPill(
+                                        label = "Flip V",
+                                        selected = flipV,
+                                        onClick = { flipV = !flipV }
+                                    )
+                                }
+                            }
+                            if (showCrop) {
+                                if (isFullEditor) {
+                                    Text("Crop Aspect Ratio", style = MaterialTheme.typography.labelMedium)
+                                }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(listOf("Original", "1:1", "4:3", "16:9", "9:16", "3:2")) { r ->
+                                        ElasticPill(label = r, selected = cropRatio == r, onClick = { cropRatio = r })
+                                    }
+                                }
+                            }
+                            if (showFilters) {
+                                Text("Brightness (${brightness.roundToInt()})", style = MaterialTheme.typography.labelMedium)
+                                Slider(value = brightness, onValueChange = { brightness = it }, valueRange = -80f..80f)
+                                Text("Contrast (%.2f×)".format(contrast), style = MaterialTheme.typography.labelMedium)
+                                Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 0.5f..1.8f)
+                                Text("Saturation (%.2f×)".format(saturation), style = MaterialTheme.typography.labelMedium)
+                                Slider(value = saturation, onValueChange = { saturation = it }, valueRange = 0f..2f)
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ElasticPill(
-                                label = "Rotate +90°",
-                                icon = Icons.Rounded.RotateRight,
-                                selected = rotation != 0f,
-                                onClick = { rotation = (rotation + 90f) % 360f }
-                            )
-                            ElasticPill(
-                                label = "Flip H",
-                                icon = Icons.Rounded.Flip,
-                                selected = flipH,
-                                onClick = { flipH = !flipH }
-                            )
-                            ElasticPill(
-                                label = "Flip V",
-                                selected = flipV,
-                                onClick = { flipV = !flipV }
-                            )
-                        }
-                        Text("Crop Aspect Ratio", style = MaterialTheme.typography.labelMedium)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(listOf("Original", "1:1", "4:3", "16:9", "9:16", "3:2")) { r ->
-                                ElasticPill(label = r, selected = cropRatio == r, onClick = { cropRatio = r })
-                            }
-                        }
-                        Text("Brightness (${brightness.roundToInt()})", style = MaterialTheme.typography.labelMedium)
-                        Slider(value = brightness, onValueChange = { brightness = it }, valueRange = -80f..80f)
-                        Text("Contrast (%.2f×)".format(contrast), style = MaterialTheme.typography.labelMedium)
-                        Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 0.5f..1.8f)
-                        Text("Saturation (%.2f×)".format(saturation), style = MaterialTheme.typography.labelMedium)
-                        Slider(value = saturation, onValueChange = { saturation = it }, valueRange = 0f..2f)
                     }
                 }
             }
 
-            // Resize, Watermark, Screenshot Studio & Background Cutout
-            item {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Resize, Frame & Cutout", style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = targetW,
-                                onValueChange = { targetW = it.filter(Char::isDigit) },
-                                label = { Text("Width (px)") },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true
-                            )
-                            OutlinedTextField(
-                                value = targetH,
-                                onValueChange = { targetH = it.filter(Char::isDigit) },
-                                label = { Text("Height (px)") },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true
-                            )
+            // Resize, Watermark, Screenshot Studio & Background Cutout (scoped to relevant tool)
+            if (showResize || showWatermark || showScreenshotPad || showRemoveBg || showAvatar) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val sectionHeading = when {
+                                isFullEditor -> "Resize, Frame & Cutout"
+                                showResize -> "Resize Dimensions"
+                                showWatermark -> "Image Watermark"
+                                showScreenshotPad -> "Screenshot Studio Frame"
+                                showRemoveBg -> "Solid Background Cutout"
+                                else -> "Avatar Ring"
+                            }
+                            Text(sectionHeading, style = MaterialTheme.typography.titleMedium)
+                            if (showResize) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedTextField(
+                                        value = targetW,
+                                        onValueChange = { targetW = it.filter(Char::isDigit) },
+                                        label = { Text("Width (px)") },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true
+                                    )
+                                    OutlinedTextField(
+                                        value = targetH,
+                                        onValueChange = { targetH = it.filter(Char::isDigit) },
+                                        label = { Text("Height (px)") },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true
+                                    )
+                                }
+                            }
+                            if (showWatermark) {
+                                OutlinedTextField(
+                                    value = watermark,
+                                    onValueChange = { watermark = it },
+                                    label = { Text("Watermark text (optional)") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+                            }
+                            if (showScreenshotPad) {
+                                Text("Screenshot Studio Frame Padding: ${screenshotPad}px", style = MaterialTheme.typography.labelMedium)
+                                Slider(
+                                    value = screenshotPad.toFloat(),
+                                    onValueChange = { screenshotPad = it.roundToInt() },
+                                    valueRange = 0f..160f
+                                )
+                            }
+                            if (showRemoveBg) {
+                                Text("Solid Background Key-Out Tolerance: $removeBgTol", style = MaterialTheme.typography.labelMedium)
+                                Slider(
+                                    value = removeBgTol.toFloat(),
+                                    onValueChange = { removeBgTol = it.roundToInt(); if (it > 0) format = "PNG" },
+                                    valueRange = 0f..90f
+                                )
+                            }
+                            if (showAvatar) {
+                                ElasticPill(
+                                    label = if (circularAvatar) "Circular Avatar Ring: ON" else "Circular Avatar Ring: OFF",
+                                    selected = circularAvatar,
+                                    onClick = { circularAvatar = !circularAvatar; if (circularAvatar) format = "PNG" }
+                                )
+                            }
                         }
-                        OutlinedTextField(
-                            value = watermark,
-                            onValueChange = { watermark = it },
-                            label = { Text("Watermark text (optional)") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                        Text("Screenshot Studio Frame Padding: ${screenshotPad}px", style = MaterialTheme.typography.labelMedium)
-                        Slider(
-                            value = screenshotPad.toFloat(),
-                            onValueChange = { screenshotPad = it.roundToInt() },
-                            valueRange = 0f..160f
-                        )
-                        Text("Solid Background Key-Out Tolerance: $removeBgTol", style = MaterialTheme.typography.labelMedium)
-                        Slider(
-                            value = removeBgTol.toFloat(),
-                            onValueChange = { removeBgTol = it.roundToInt(); if (it > 0) format = "PNG" },
-                            valueRange = 0f..90f
-                        )
-                        ElasticPill(
-                            label = if (circularAvatar) "Circular Avatar Ring: ON" else "Circular Avatar Ring: OFF",
-                            selected = circularAvatar,
-                            onClick = { circularAvatar = !circularAvatar; if (circularAvatar) format = "PNG" }
-                        )
                     }
                 }
             }
 
             // Palette Swatches
-            if (paletteHexes.isNotEmpty()) {
+            if (showPalette && paletteHexes.isNotEmpty()) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
@@ -422,7 +475,7 @@ fun ImageToolWorkspace(
             }
 
             // EXIF Inspector
-            if (exifMap.isNotEmpty() || tool.mode == "exif_inspect" || tool.mode == "exif_strip") {
+            if (showExif) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(24.dp),

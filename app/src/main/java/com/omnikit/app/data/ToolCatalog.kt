@@ -173,10 +173,9 @@ object ToolCatalog {
         ToolDefinition("utm_builder", "UTM Campaign Link Builder", "Build clean tracked campaign URLs with UTM parameters", ToolCategory.SOCIAL, ToolWorkspace.SOCIAL, "utm", listOf("analytics", "marketing", "url")),
 
         // ==================== 12. SECURITY ====================
-        ToolDefinition("password_generator", "Password Generator", "Cryptographically secure passwords & Diceware passphrases", ToolCategory.SECURITY, ToolWorkspace.SECURITY, "password", listOf("strong", "passphrase", "random"), featured = true, topRank = 8, quickAction = true),
+        ToolDefinition("password_generator", "Password Generator", "Generate secure passwords, passphrases & usernames locally", ToolCategory.SECURITY, ToolWorkspace.SECURITY, "password", listOf("strong", "passphrase", "username", "random"), featured = true, topRank = 8, quickAction = true),
         ToolDefinition("password_strength", "Password Strength & Entropy", "Measure bit entropy, crack time & pattern vulnerabilities locally", ToolCategory.SECURITY, ToolWorkspace.SECURITY, "strength", listOf("entropy", "audit", "crack")),
         ToolDefinition("aes_encrypt", "AES-256-GCM Encrypt / Decrypt", "Authenticated PBKDF2 + AES-256-GCM text encryption on-device", ToolCategory.SECURITY, ToolWorkspace.SECURITY, "aes", listOf("cipher", "vault", "secret"), featured = true),
-        ToolDefinition("totp_generator", "TOTP 2FA Code Generator", "Generate live RFC 6238 6-digit authenticator codes with countdown", ToolCategory.SECURITY, ToolWorkspace.SECURITY, "totp", listOf("2fa", "otp", "mfa", "authenticator")),
         ToolDefinition("hmac_signer", "HMAC Signature Generator", "Sign payloads with HMAC-SHA256 / SHA-384 / SHA-512", ToolCategory.SECURITY, ToolWorkspace.SECURITY, "hmac", listOf("webhook", "signature")),
         ToolDefinition("sri_hash", "SRI Integrity Hash Generator", "Generate SHA-256/384/512 Subresource Integrity attributes", ToolCategory.SECURITY, ToolWorkspace.SECURITY, "sri", listOf("csp", "script", "integrity")),
         ToolDefinition("api_key_gen", "API Key & Secret Generator", "Generate hex, Base64URL & prefixed tokens (sk_live_...)", ToolCategory.SECURITY, ToolWorkspace.SECURITY, "apikey", listOf("token", "secret", "bearer")),

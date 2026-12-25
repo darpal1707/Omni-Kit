@@ -49,7 +49,7 @@ enum class ToolCategory(
     UTILITIES("utilities", "Utilities", "Scientific calculator, unit converters, QR codes & timers", Icons.Rounded.Build, CatUtilitiesColor),
     BUSINESS("business", "Business", "Invoices, receipts, expenses, margins & finance tools", Icons.Rounded.BusinessCenter, CatBusinessColor),
     SOCIAL("social", "Social", "Social image presets, character limits & caption tools", Icons.Rounded.Share, CatSocialColor),
-    SECURITY("security", "Security", "Passwords, AES-256 encryption, TOTP 2FA & PII redaction", Icons.Rounded.Lock, CatSecurityColor),
+    SECURITY("security", "Security", "Passwords, passphrases, AES-256 encryption & PII redaction", Icons.Rounded.Lock, CatSecurityColor),
     MEDIA("media", "Media", "Audio waveform, video frame extractor, tone gen & SRT", Icons.Rounded.MusicNote, CatMediaColor)
 }
 

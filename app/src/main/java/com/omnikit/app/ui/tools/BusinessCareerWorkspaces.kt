@@ -82,28 +82,6 @@ fun BusinessToolWorkspace(tool: ToolDefinition) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(
-                    listOf(
-                        "invoice" to "Invoice PDF",
-                        "receipt" to "Receipt PDF",
-                        "bill" to "Simple Bill",
-                        "expense" to "Expense Report",
-                        "packing" to "Packing Slip",
-                        "margin" to "Margin/Markup",
-                        "breakeven" to "Break-Even",
-                        "roi" to "ROI / CAGR",
-                        "tax" to "Tax / VAT",
-                        "salary" to "Salary⇄Hourly",
-                        "fees" to "Stripe/PayPal Fees"
-                    )
-                ) { (id, lbl) ->
-                    ElasticPill(lbl, selected = mode == id, onClick = { mode = id })
-                }
-            }
-        }
-
         if (isDocMode) {
             val docTitle = when (mode) {
                 "receipt" -> "RECEIPT"

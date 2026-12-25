@@ -126,28 +126,6 @@ fun UtilityToolWorkspace(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(
-                    listOf(
-                        "calculator" to "Scientific Calc",
-                        "unit" to "Unit Converter",
-                        "qr" to "QR Generator",
-                        "compound" to "Compound Interest",
-                        "loan" to "Loan / EMI",
-                        "aspect" to "Aspect Ratio",
-                        "percentage" to "Tip / %",
-                        "date_diff" to "Date / Age",
-                        "bmi" to "BMI / BMR",
-                        "timer" to "Pomodoro",
-                        "random" to "Dice / Coin"
-                    )
-                ) { (id, lbl) ->
-                    ElasticPill(lbl, selected = mode == id, onClick = { mode = id })
-                }
-            }
-        }
-
         when (mode) {
             "calculator" -> {
                 val eval = UtilityEngine.evaluateExpression(expr, degrees)

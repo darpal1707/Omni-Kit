@@ -248,16 +248,23 @@ class OmniKitScreenshotCaptureTest {
     }
 
     @Test
-    fun captureSecurityTotp() {
-        val tool = ToolCatalog.byId.getValue("totp_generator")
-        renderAndSave("09_security_totp.png", ThemeMode.DARK) {
-            ToolWorkspaceScreen(
-                tool = tool,
-                isFavorite = true,
-                droppedPayload = null,
-                onBack = {},
-                onToggleFavorite = {}
-            )
+    fun captureSecurityPasswordGenerator() {
+        renderAndSave("18_security_password_gen.png", ThemeMode.DARK) {
+            com.omnikit.app.ui.tools.PasswordGeneratorWorkspace(initialTabOverride = 0)
+        }
+    }
+
+    @Test
+    fun captureSecurityPassphraseGenerator() {
+        renderAndSave("19_security_passphrase_gen.png", ThemeMode.DARK) {
+            com.omnikit.app.ui.tools.PasswordGeneratorWorkspace(initialTabOverride = 1)
+        }
+    }
+
+    @Test
+    fun captureSecurityUsernameGenerator() {
+        renderAndSave("20_security_username_gen.png", ThemeMode.DARK) {
+            com.omnikit.app.ui.tools.PasswordGeneratorWorkspace(initialTabOverride = 2)
         }
     }
 

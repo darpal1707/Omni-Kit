@@ -92,26 +92,6 @@ fun DesignToolWorkspace(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(
-                    listOf(
-                        "picker" to "Color Picker",
-                        "gradient" to "Gradient",
-                        "palette" to "Harmonies",
-                        "contrast" to "WCAG Contrast",
-                        "shadow" to "Box Shadow",
-                        "radius" to "Border Radius",
-                        "type_scale" to "Type & Clamp",
-                        "glass" to "Glassmorphism",
-                        "blindness" to "Color Blindness"
-                    )
-                ) { (id, lbl) ->
-                    ElasticPill(lbl, selected = mode == id, onClick = { mode = id })
-                }
-            }
-        }
-
         when (mode) {
             "picker" -> {
                 item {

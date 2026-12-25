@@ -118,22 +118,6 @@ fun FilesToolWorkspace(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(
-                    listOf(
-                        "inspector" to "File Inspector",
-                        "zip_create" to "ZIP Creator",
-                        "zip_extract" to "ZIP Extractor",
-                        "checksum" to "Checksum Verify",
-                        "size_calc" to "Transfer Calc"
-                    )
-                ) { (id, lbl) ->
-                    ElasticPill(lbl, selected = mode == id, onClick = { mode = id })
-                }
-            }
-        }
-
         when (mode) {
             "zip_create" -> {
                 item {
@@ -264,26 +248,17 @@ fun SecurityToolWorkspace(
     droppedPayload: DroppedPayload?
 ) {
     val context = LocalContext.current
-    var mode by remember { mutableStateOf(tool.mode) }
+    val mode = tool.mode
 
-    var pwLen by remember { mutableIntStateOf(20) }
-    var useUpper by remember { mutableStateOf(true) }
-    var useDigits by remember { mutableStateOf(true) }
-    var useSymbols by remember { mutableStateOf(true) }
-    var password by remember { mutableStateOf(SecurityEngine.generatePassword(20)) }
+    if (mode == "password") {
+        PasswordGeneratorWorkspace()
+        return
+    }
 
+    var auditPassword by remember { mutableStateOf("") }
     var aesText by remember { mutableStateOf(droppedPayload?.textContent ?: "Top-secret local note encrypted with AES-256-GCM") }
     var aesKey by remember { mutableStateOf("my-strong-passphrase") }
     var aesOut by remember { mutableStateOf("") }
-
-    var totpSecret by remember { mutableStateOf("JBSWY3DPEHPK3PXP") }
-    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
-    LaunchedEffect(mode) {
-        while (mode == "totp") {
-            nowSec = System.currentTimeMillis() / 1000L
-            delay(1000)
-        }
-    }
 
     var piiText by remember { mutableStateOf("Contact jane.doe@company.com or 415-555-0199 from 10.0.0.42 using sk_live_abc123456789xyz") }
     var apiKeys by remember { mutableStateOf((1..4).map { SecurityEngine.generateApiKey() }) }
@@ -293,28 +268,9 @@ fun SecurityToolWorkspace(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(
-                    listOf(
-                        "password" to "Password",
-                        "strength" to "Strength Audit",
-                        "aes" to "AES-256-GCM",
-                        "totp" to "TOTP 2FA",
-                        "hmac" to "HMAC Sign",
-                        "sri" to "SRI Hash",
-                        "apikey" to "API Keys",
-                        "redact" to "PII Redactor"
-                    )
-                ) { (id, lbl) ->
-                    ElasticPill(lbl, selected = mode == id, onClick = { mode = id })
-                }
-            }
-        }
-
         when (mode) {
-            "password", "strength" -> {
-                val audit = SecurityEngine.auditPassword(password)
+            "strength" -> {
+                val audit = SecurityEngine.auditPassword(auditPassword)
                 item {
                     val animScore by androidx.compose.animation.core.animateFloatAsState(
                         targetValue = audit.score01,
@@ -334,9 +290,10 @@ fun SecurityToolWorkspace(
                     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it },
-                                label = { Text("Password / Passphrase") },
+                                value = auditPassword,
+                                onValueChange = { auditPassword = it },
+                                label = { Text("Password / Passphrase to Audit") },
+                                placeholder = { Text("Type or paste a password to measure entropy") },
                                 modifier = Modifier.fillMaxWidth(),
                                 textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace)
                             )
@@ -345,31 +302,34 @@ fun SecurityToolWorkspace(
                                 color = meterColor,
                                 modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
                             )
-                            com.omnikit.app.ui.components.RollingTickerText(
-                                text = "${audit.label} · %.1f bits entropy · Crack time: ${audit.crackEstimate}".format(audit.entropyBits),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            CopyShareRow(onCopy = { FileExportHelper.copyToClipboard(context, "Password", password) })
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "${audit.label}, %.1f bits entropy".format(audit.entropyBits),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "Crack time: ${audit.crackEstimate}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                                )
+                            }
+                            if (auditPassword.isNotEmpty()) {
+                                CopyShareRow(onCopy = { FileExportHelper.copyToClipboard(context, "Password", auditPassword) })
+                            }
                         }
                     }
                 }
-                item {
-                    Text("Length: $pwLen", style = MaterialTheme.typography.labelMedium)
-                    Slider(pwLen.toFloat(), { pwLen = it.roundToInt() }, valueRange = 8f..64f)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ElasticPill("A-Z", useUpper, { useUpper = !useUpper })
-                        ElasticPill("0-9", useDigits, { useDigits = !useDigits })
-                        ElasticPill("!@#", useSymbols, { useSymbols = !useSymbols })
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ElasticButton("Generate Password", icon = Icons.Rounded.Refresh, modifier = Modifier.weight(1f), onClick = {
-                            password = SecurityEngine.generatePassword(pwLen, useUpper, true, useDigits, useSymbols)
-                        })
-                        ElasticButton("Passphrase", tonal = true, modifier = Modifier.weight(1f), onClick = {
-                            password = SecurityEngine.generatePassphrase(5)
-                        })
+                if (audit.tips.isNotEmpty()) {
+                    item {
+                        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Recommendations", style = MaterialTheme.typography.titleSmall)
+                                audit.tips.forEach { tip ->
+                                    Text("• $tip", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -396,60 +356,6 @@ fun SecurityToolWorkspace(
                                 Text(aesOut, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                                 CopyShareRow(onCopy = { FileExportHelper.copyToClipboard(context, "AES Result", aesOut) })
                             }
-                        }
-                    }
-                }
-            }
-
-            "totp" -> {
-                val res = SecurityEngine.generateTotp(totpSecret, nowSec)
-                item {
-                    OutlinedTextField(totpSecret, { totpSecret = it }, label = { Text("Base32 TOTP Secret") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Spacer(Modifier.height(12.dp))
-                    Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            res.onSuccess { t ->
-                                val urgent = t.secondsRemaining <= 5
-                                val animProgress by androidx.compose.animation.core.animateFloatAsState(
-                                    targetValue = t.secondsRemaining / 30f,
-                                    animationSpec = androidx.compose.animation.core.tween(900),
-                                    label = "totpProgress"
-                                )
-                                val codeColor by androidx.compose.animation.animateColorAsState(
-                                    targetValue = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                    animationSpec = androidx.compose.animation.core.tween(240),
-                                    label = "totpUrgentColor"
-                                )
-                                val pulseScale by androidx.compose.animation.core.animateFloatAsState(
-                                    targetValue = if (urgent && t.secondsRemaining % 2 == 1) 1.045f else 1f,
-                                    animationSpec = androidx.compose.animation.core.spring(
-                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-                                        stiffness = 380f
-                                    ),
-                                    label = "totpUrgentScale"
-                                )
-                                com.omnikit.app.ui.components.RollingTickerText(
-                                    text = "${t.code.take(3)} ${t.code.drop(3)}",
-                                    style = MaterialTheme.typography.displayLarge.copy(fontFamily = FontFamily.Monospace),
-                                    color = codeColor,
-                                    modifier = Modifier.graphicsLayer {
-                                        scaleX = pulseScale
-                                        scaleY = pulseScale
-                                    }
-                                )
-                                LinearProgressIndicator(
-                                    progress = { animProgress },
-                                    color = codeColor,
-                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
-                                )
-                                com.omnikit.app.ui.components.RollingTickerText(
-                                    text = "Refreshes in ${t.secondsRemaining}s",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    rollUp = false
-                                )
-                                CopyShareRow(onCopy = { FileExportHelper.copyToClipboard(context, "TOTP Code", t.code) })
-                            }.onFailure { Text(it.message ?: "Invalid Base32 secret", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
@@ -574,23 +480,6 @@ fun MediaToolWorkspace(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(
-                    listOf(
-                        "audio_inspect" to "Audio Inspector",
-                        "video_frames" to "Video Frames",
-                        "tone" to "Tone Synth",
-                        "bpm" to "BPM / Metronome",
-                        "subtitles" to "SRT ⇄ VTT",
-                        "bitrate" to "Bitrate Calc"
-                    )
-                ) { (id, lbl) ->
-                    ElasticPill(lbl, selected = mode == id, onClick = { mode = id })
-                }
-            }
-        }
-
         when (mode) {
             "audio_inspect", "video_frames" -> {
                 item {

@@ -81,28 +81,6 @@ fun TextToolWorkspace(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val modes = listOf(
-                    "markdown" to "Markdown",
-                    "latex" to "LaTeX",
-                    "analyzer" to "Analyzer",
-                    "cleaner" to "Cleaner",
-                    "case" to "Case",
-                    "lines" to "Line Ops",
-                    "extract" to "Extract",
-                    "replace" to "Find/Replace",
-                    "slug" to "Slug",
-                    "lorem" to "Lorem",
-                    "frequency" to "Frequency",
-                    "cipher" to "Cipher"
-                )
-                items(modes) { (id, label) ->
-                    ElasticPill(label = label, selected = mode == id, onClick = { mode = id; output = "" })
-                }
-            }
-        }
-
         if (mode != "lorem") {
             item {
                 OutlinedTextField(
@@ -377,14 +355,6 @@ fun SocialToolWorkspace(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("maker" to "Image Maker", "counter" to "Char Limits", "caption" to "Caption Formatter", "utm" to "UTM Builder")) { (id, lbl) ->
-                    ElasticPill(lbl, selected = mode == id || (id == "maker" && mode in setOf("yt_thumb", "og_image")), onClick = { mode = id })
-                }
-            }
-        }
-
         when (mode) {
             "counter" -> {
                 item {

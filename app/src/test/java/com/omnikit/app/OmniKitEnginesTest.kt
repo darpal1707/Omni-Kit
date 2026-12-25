@@ -131,20 +131,47 @@ class OmniKitEnginesTest {
     }
 
     @Test
-    fun securityEngineAesTotpPasswordAndRedaction() {
-        val pw = SecurityEngine.generatePassword(24)
-        assertEquals(24, pw.length)
+    fun securityEngineAesPasswordPassphraseUsernameAndRedaction() {
+        // Confirm TOTP 2FA Code Generator has been removed from the tool catalog
+        assertEquals(null, com.omnikit.app.data.ToolCatalog.byId["totp_generator"])
+
+        // Password generator respects length, minNumbers, minSpecial, and avoidAmbiguous
+        val pw = SecurityEngine.generatePassword(
+            length = 18,
+            upper = true,
+            lower = true,
+            digits = true,
+            symbols = true,
+            minNumbers = 2,
+            minSpecial = 3,
+            excludeAmbiguous = true
+        )
+        assertEquals(18, pw.length)
+        assertTrue("Expected at least 2 digits", pw.count { it.isDigit() } >= 2)
+        assertTrue("Expected at least 3 special chars", pw.count { it in "!@#\$%^&*" } >= 3)
+        assertTrue("Must exclude ambiguous chars", pw.none { it in "Il1O0" })
         val audit = SecurityEngine.auditPassword(pw)
         assertTrue(audit.entropyBits > 90.0)
+
+        // Passphrase generator respects word count, separator, capitalize, and includeNumber
+        val pp = SecurityEngine.generatePassphrase(wordCount = 6, separator = "-", capitalize = true, includeNumber = true)
+        val parts = pp.split("-")
+        assertEquals(6, parts.size)
+        assertTrue(parts.all { it.first().isUpperCase() })
+        assertTrue(pp.any { it.isDigit() })
+
+        // Username generator supports Random word, Two words, Plus-addressed email, and Catch-all email
+        val u1 = SecurityEngine.generateUsername(com.omnikit.app.engines.UsernameType.RANDOM_WORD, capitalize = true, includeNumber = true)
+        assertTrue(u1.first().isUpperCase() && u1.takeLast(4).all { it.isDigit() })
+        val uPlus = SecurityEngine.generateUsername(com.omnikit.app.engines.UsernameType.PLUS_ADDRESSED_EMAIL, emailOrDomain = "alex@demo.io")
+        assertTrue(uPlus.startsWith("alex+") && uPlus.endsWith("@demo.io"))
+        val uCatch = SecurityEngine.generateUsername(com.omnikit.app.engines.UsernameType.CATCH_ALL_EMAIL, emailOrDomain = "demo.io")
+        assertTrue(uCatch.endsWith("@demo.io"))
 
         val encrypted = SecurityEngine.encryptAesGcm("Secret Payload 42", "correct-horse").getOrThrow()
         assertTrue(encrypted.startsWith("OKAES1:"))
         assertEquals("Secret Payload 42", SecurityEngine.decryptAesGcm(encrypted, "correct-horse").getOrThrow())
         assertTrue(SecurityEngine.decryptAesGcm(encrypted, "wrong-password").isFailure)
-
-        // RFC 6238 SHA-1 test vector for secret "12345678901234567890" (Base32: GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ) at T=59s -> 287082
-        val totp = SecurityEngine.generateTotp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", epochSeconds = 59L).getOrThrow()
-        assertEquals("287082", totp.code)
 
         val redacted = SecurityEngine.redactPii("Email bob@test.com key sk_live_1234567890abcdef")
         assertFalse(redacted.contains("bob@test.com"))

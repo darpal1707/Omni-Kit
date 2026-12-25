@@ -127,26 +127,6 @@ fun DataToolWorkspace(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val tabs = listOf(
-                    "csv_studio" to "CSV Table",
-                    "csv_charts" to "Charts & Export",
-                    "csv_analyzer" to "Profiler",
-                    "csv_cleaner" to "Clean / Dedupe",
-                    "csv_to_json" to "CSV→JSON",
-                    "json_studio" to "JSON Studio",
-                    "json_to_csv" to "JSON→CSV",
-                    "json_flatten" to "Flatten",
-                    "yaml_json" to "YAML⇄JSON",
-                    "xml_json" to "JSON→XML",
-                    "csv_to_sql" to "CSV→SQL"
-                )
-                items(tabs) { (id, label) ->
-                    ElasticPill(label = label, selected = activeTab == id, onClick = { activeTab = id })
-                }
-            }
-        }
 
         item {
             OutlinedTextField(

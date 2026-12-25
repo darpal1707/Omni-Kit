@@ -88,34 +88,6 @@ fun DevToolWorkspace(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val modes = listOf(
-                    "regex" to "Regex",
-                    "diff" to "Diff",
-                    "jwt" to "JWT",
-                    "base64" to "Base64",
-                    "url" to "URL",
-                    "html" to "HTML",
-                    "hash" to "Hashes",
-                    "uuid" to "UUID/NanoID",
-                    "timestamp" to "Timestamp",
-                    "sql" to "SQL",
-                    "xml" to "XML",
-                    "css" to "CSS",
-                    "cron" to "Cron",
-                    "base" to "Bases",
-                    "chmod" to "Chmod",
-                    "cidr" to "IP/CIDR",
-                    "encoding" to "Bin/Morse",
-                    "http" to "HTTP Codes"
-                )
-                items(modes) { (id, lbl) ->
-                    ElasticPill(label = lbl, selected = mode == id, onClick = { mode = id; resultText = "" })
-                }
-            }
-        }
-
         when (mode) {
             "regex" -> {
                 item {
