@@ -16,45 +16,30 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PrivacyTip
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.omnikit.app.BuildConfig
 import com.omnikit.app.data.ToolCatalog
 import com.omnikit.app.data.UserPrefs
 import com.omnikit.app.model.ToolDefinition
 import com.omnikit.app.ui.components.ElasticSquashSwitch
 import com.omnikit.app.ui.components.HoldToConfirmButton
-import com.omnikit.app.ui.components.LiquidHeartButton
-import com.omnikit.app.ui.components.MagneticButton
-import com.omnikit.app.ui.components.MorphButtonState
-import com.omnikit.app.ui.components.MorphingProgressButton
 import com.omnikit.app.ui.components.SectionHeader
-import com.omnikit.app.ui.components.SkeletonHandoffContainer
 import com.omnikit.app.ui.components.TapPillGlideSegmentBar
-import com.omnikit.app.ui.components.VelocityTiltScrubber
 import com.omnikit.app.ui.theme.ElasticMotionMode
 import com.omnikit.app.ui.theme.ThemeMode
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 @Composable
 fun FavoritesScreen(
@@ -149,14 +134,6 @@ fun SettingsScreen(
     onClearRecentFiles: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    // Elastic Interaction Lab demo state
-    var demoSkeletonLoading by remember { mutableStateOf(false) }
-    var demoProgressState by remember { mutableStateOf(MorphButtonState.IDLE) }
-    var demoProgress by remember { mutableFloatStateOf(0f) }
-    var demoTiltValue by remember { mutableFloatStateOf(68f) }
-    var demoHeart by remember { mutableStateOf(true) }
 
     LazyColumn(
         modifier = Modifier
@@ -166,9 +143,9 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Text(text = "Settings & Elastic UI", style = MaterialTheme.typography.headlineLarge)
+            Text(text = "Settings", style = MaterialTheme.typography.headlineLarge)
             Text(
-                text = "Customize Elastic Material 3 Expressive look, physics & local storage.",
+                text = "Customize theme, motion physics & local storage.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -229,102 +206,6 @@ fun SettingsScreen(
             }
         }
 
-        // Interactive Elastic Micro-Interaction Playground (All 10 Guidelines!)
-        item {
-            SettingsCard(title = "Elastic UI Lab (Live Playground)") {
-                Text(
-                    text = "Every interaction below is live across OmniKit — test them right here:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                // Velocity Tilt Scrubber
-                Text("Velocity Tilt Scrubber (drag fast to swing bubble):", style = MaterialTheme.typography.labelMedium)
-                VelocityTiltScrubber(
-                    value = demoTiltValue,
-                    valueRange = 0f..100f,
-                    onValueChange = { demoTiltValue = it },
-                    labelFormatter = { "${it.roundToInt()}%" }
-                )
-
-                // Button to Progress
-                Text("Button to Progress (morphs to bar & back):", style = MaterialTheme.typography.labelMedium)
-                MorphingProgressButton(
-                    text = "Run Local Benchmark",
-                    icon = Icons.Rounded.Download,
-                    state = demoProgressState,
-                    progress = demoProgress,
-                    onClick = {
-                        scope.launch {
-                            demoProgressState = MorphButtonState.RUNNING
-                            for (step in 1..20) {
-                                demoProgress = step / 20f
-                                delay(55)
-                            }
-                            demoProgressState = MorphButtonState.DONE
-                            delay(800)
-                            demoProgressState = MorphButtonState.IDLE
-                            demoProgress = 0f
-                        }
-                    }
-                )
-
-                // Skeleton Handoff
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Skeleton Handoff (shimmer unveils):", style = MaterialTheme.typography.labelMedium)
-                    MagneticButton(
-                        text = "Replay Handoff",
-                        icon = Icons.Rounded.Refresh,
-                        tonal = true,
-                        onClick = {
-                            scope.launch {
-                                demoSkeletonLoading = true
-                                delay(900)
-                                demoSkeletonLoading = false
-                            }
-                        }
-                    )
-                }
-                SkeletonHandoffContainer(
-                    isLoading = demoSkeletonLoading,
-                    skeletonHeight = 76.dp,
-                    cornerRadius = 20.dp
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Column {
-                                    Text("Smooth Shimmer Reveal", style = MaterialTheme.typography.titleSmall)
-                                    Text("Zero hard swap — shimmer sweeps into UI", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                            LiquidHeartButton(
-                                isFavorite = demoHeart,
-                                onToggle = { demoHeart = !demoHeart },
-                                size = 44.dp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         // Privacy Promise Card
         item {
             Surface(
@@ -356,6 +237,31 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f)
                     )
                 }
+            }
+        }
+
+        // App Version Footer
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "OmniKit v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "100% Local · Offline Utility Suite",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
