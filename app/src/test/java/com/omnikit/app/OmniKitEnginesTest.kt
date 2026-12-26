@@ -467,4 +467,76 @@ class OmniKitEnginesTest {
         )
         assertTrue(populated.hasAnyContent())
     }
+
+    @Test
+    fun allNinetyOneUtilitiesAndExtendedEngineWorkCorrectly() {
+        val utilTools = com.omnikit.app.data.ToolCatalog.allTools.filter {
+            it.category == com.omnikit.app.model.ToolCategory.UTILITIES
+        }
+        assertEquals("Expected all 91 jellykit.site utilities", 91, utilTools.size)
+        assertEquals(
+            "Every tool ID in catalog must be unique",
+            com.omnikit.app.data.ToolCatalog.allTools.size,
+            com.omnikit.app.data.ToolCatalog.byId.size
+        )
+
+        val eng = com.omnikit.app.engines.UtilityExtendedEngine
+        assertEquals(16L to 9L, eng.simplifyRatio(1920.0, 1080.0))
+        assertEquals(1080.0, eng.solveProportion(16.0, 9.0, 1920.0)!!, 1e-6)
+        assertTrue(eng.isPrime(997L))
+        assertFalse(eng.isPrime(999L))
+        assertEquals(listOf(2L, 2L, 3L, 5L), eng.primeFactorization(60L))
+        assertEquals(1009L, eng.nextPrime(997L))
+        assertEquals(12L, eng.gcdMultiple(listOf(24L, 36L, 60L)))
+        assertEquals("360", eng.lcmMultiple(listOf(24L, 36L, 60L)).toString())
+        assertEquals("2432902008176640000", eng.factorialBig(20).getOrThrow().toString())
+        assertEquals(3.0, eng.nthRoot(27.0, 3.0).getOrThrow(), 1e-9)
+        assertEquals(10.0, eng.logBase(1024.0, 2.0).getOrThrow(), 1e-9)
+
+        val modRes = eng.moduloAndRemainder(-17L, 5L).getOrThrow()
+        assertEquals(3L, modRes.euclideanMod)
+        assertEquals(-2L, modRes.truncatedRem)
+
+        val quadReal = eng.solveQuadratic(1.0, -5.0, 6.0).getOrThrow()
+        assertTrue(quadReal.discriminant > 0.0 && quadReal.root1.startsWith("3") && quadReal.root2.startsWith("2"))
+        val quadComplex = eng.solveQuadratic(1.0, 0.0, 4.0).getOrThrow()
+        assertTrue(quadComplex.root1.contains("i"))
+
+        val fracSum = eng.computeFraction(
+            com.omnikit.app.engines.FractionValue(1, 2),
+            com.omnikit.app.engines.FractionValue(1, 3),
+            "+"
+        ).getOrThrow()
+        assertEquals(5L, fracSum.num)
+        assertEquals(6L, fracSum.den)
+
+        val stats = eng.computeStatistics(listOf(10.0, 12.0, 14.0, 15.0, 15.0, 16.0, 18.0, 50.0)).getOrThrow()
+        assertEquals(8, stats.count)
+        assertEquals(15.0, stats.median, 1e-6)
+        assertTrue(stats.outliers.contains(50.0))
+
+        // Finance
+        val (discPrice, saved, _) = eng.stackedDiscount(100.0, 20.0, 10.0)
+        assertEquals(72.0, discPrice, 1e-6)
+        assertEquals(28.0, saved, 1e-6)
+        assertEquals(9.0, eng.ruleOf72(8.0).first, 1e-6)
+
+        // Dates & Durations
+        assertEquals(13800L, eng.parseDurationToSeconds("1h 30m + 2:20:00"))
+        assertEquals("PT3H50M", eng.toIso8601Duration(13800L))
+        assertEquals("5", eng.workingDaysBetween("2026-01-05", "2026-01-11").getOrThrow()["Working Days"])
+
+        // Numbers, Roman & Cheque Words
+        assertEquals("FF", eng.convertArbitraryBase("255", 10, 16).getOrThrow())
+        assertEquals("MMXXVI", eng.toRoman(2026).getOrThrow())
+        assertEquals(2026, eng.fromRoman("MMXXVI").getOrThrow())
+        assertEquals("One Hundred Twenty-Three", eng.integerToWords(123L))
+        assertEquals("One Thousand Two Hundred Thirty-Four Dollars and Fifty-Six Cents Only", eng.amountInWordsCheque(1234.56, "USD"))
+
+        // Barcodes & Noise PCM
+        assertEquals("5901234123457", eng.computeEan13CheckDigit("590123412345").getOrThrow())
+        assertEquals("036000291452", eng.computeUpcaCheckDigit("03600029145").getOrThrow())
+        assertEquals(Triple(32, 40, 40), eng.snapToGrid(37.0, 8))
+        assertEquals(4410, eng.generateNoisePcm("Pink", 0.1, 44100).size)
+    }
 }

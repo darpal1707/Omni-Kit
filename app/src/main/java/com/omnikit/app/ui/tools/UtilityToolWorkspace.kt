@@ -63,6 +63,14 @@ fun UtilityToolWorkspace(
     tool: ToolDefinition,
     droppedPayload: DroppedPayload?
 ) {
+    if (tool.mode in UTILITY_MATH_FINANCE_MODES) {
+        UtilityMathFinanceWorkspace(tool)
+        return
+    }
+    if (tool.mode in UTILITY_CODES_TIME_AUDIO_MODES) {
+        UtilityCodesTimeAudioWorkspace(tool)
+        return
+    }
     val context = LocalContext.current
     val initialMode = if (tool.mode.startsWith("unit_")) "unit" else tool.mode
     val initialUnitGroup = when (tool.mode) {

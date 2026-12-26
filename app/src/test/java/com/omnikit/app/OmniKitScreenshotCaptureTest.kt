@@ -641,4 +641,32 @@ class OmniKitScreenshotCaptureTest {
             org.junit.Assert.assertTrue(extracted.contains("Jetpack Compose"))
         }
     }
+
+    @Test
+    fun captureUtilityStatistics() {
+        val tool = ToolCatalog.byId.getValue("util_statistics")
+        renderAndSave("21_utility_statistics.png", ThemeMode.LIGHT) {
+            ToolWorkspaceScreen(
+                tool = tool,
+                isFavorite = false,
+                droppedPayload = null,
+                onBack = {},
+                onToggleFavorite = {}
+            )
+        }
+    }
+
+    @Test
+    fun captureUtilityBarcodeEan13() {
+        val tool = ToolCatalog.byId.getValue("util_ean13_barcode")
+        renderAndSave("22_utility_barcode_ean13.png", ThemeMode.LIGHT) {
+            ToolWorkspaceScreen(
+                tool = tool,
+                isFavorite = false,
+                droppedPayload = null,
+                onBack = {},
+                onToggleFavorite = {}
+            )
+        }
+    }
 }
