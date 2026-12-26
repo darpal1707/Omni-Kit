@@ -669,4 +669,99 @@ class OmniKitScreenshotCaptureTest {
             )
         }
     }
+
+    @Test
+    fun imageExtendedEnginePixelIcoGifAndMockupWork() {
+        val eng = com.omnikit.app.engines.ImageExtendedEngine
+        val sample = createSyntheticPdfPageBitmap(1, "OmniKit Image Test", android.graphics.Color.rgb(79, 70, 229))
+        val small = Bitmap.createScaledBitmap(sample, 120, 120, true)
+
+        // Effects pipeline
+        listOf("Duotone", "Posterize", "Edges", "Halftone", "Sketch", "Emboss", "Solarize", "Protanopia").forEach { fx ->
+            val out = eng.applyEffect(small, fx, 0.65f, android.graphics.Color.BLUE, android.graphics.Color.YELLOW)
+            org.junit.Assert.assertEquals(120, out.width)
+            org.junit.Assert.assertEquals(120, out.height)
+        }
+
+        // Region redact & watermark inpaint
+        val redacted = eng.applyRegionOp(small, 0.1f, 0.1f, 0.4f, 0.3f, "Pixelate")
+        org.junit.Assert.assertEquals(120, redacted.width)
+        val inpainted = eng.applyRegionOp(small, 0.2f, 0.2f, 0.3f, 0.2f, "Inpaint")
+        org.junit.Assert.assertEquals(120, inpainted.width)
+
+        // Background cutouts & frames & mockups
+        org.junit.Assert.assertEquals(120, eng.removeWhiteBackground(small).width)
+        org.junit.Assert.assertEquals(120, eng.extractSignature(small).width)
+        org.junit.Assert.assertEquals(120, eng.removeChromaKey(small, greenScreen = true).width)
+        org.junit.Assert.assertEquals(120, eng.roundCorners(small, 20f).width)
+        org.junit.Assert.assertEquals(120, eng.circleCrop(small).width)
+        org.junit.Assert.assertTrue(eng.addBorderFrame(small, 16, 12f, android.graphics.Color.WHITE).width > 120)
+        org.junit.Assert.assertTrue(eng.applyDeviceMockup(small, "browser", "omnikit.app").height > 120)
+        org.junit.Assert.assertTrue(eng.applyDeviceMockup(small, "phone").height > 120)
+        org.junit.Assert.assertTrue(eng.applyDeviceMockup(small, "laptop").width > 120)
+
+        // Meme, grid split, stitch, contact sheet, compare, sprite sheet, ASCII
+        org.junit.Assert.assertTrue(eng.renderMemeOrText(small, "TOP", "BOTTOM", isCaptionBar = false).width == 120)
+        org.junit.Assert.assertEquals(6, eng.splitIntoGrid(small, 2, 3).size)
+        org.junit.Assert.assertEquals(240, eng.stitchBitmaps(listOf(small, small), vertical = true).height)
+        org.junit.Assert.assertEquals(240, eng.stitchBitmaps(listOf(small, small), vertical = false).width)
+        org.junit.Assert.assertTrue(eng.buildContactSheet(listOf("A" to small, "B" to small), cols = 2).width > 200)
+        org.junit.Assert.assertEquals(120, eng.buildCompareBitmap(small, redacted, 0.5f, diffMode = true).width)
+        val (spriteBmp, spriteCss, spriteJson) = eng.buildSpriteSheet(listOf(small, redacted), tileSize = 64)
+        org.junit.Assert.assertEquals(128, spriteBmp.width)
+        org.junit.Assert.assertTrue(spriteCss.contains(".sprite-1") && spriteJson.contains("\"frames\""))
+        val ascii = eng.imageToAscii(small, cols = 32, unicodeBlocks = true)
+        org.junit.Assert.assertTrue(ascii.lines().size >= 8)
+
+        // Multi-size .ICO encoder (header 00 00 01 00, 4 entries)
+        val ico = eng.encodeMultiSizeIco(small, listOf(16, 32, 48, 64))
+        org.junit.Assert.assertTrue(ico.size > 200)
+        org.junit.Assert.assertEquals(0, ico[0].toInt())
+        org.junit.Assert.assertEquals(0, ico[1].toInt())
+        org.junit.Assert.assertEquals(1, ico[2].toInt())
+        org.junit.Assert.assertEquals(0, ico[3].toInt())
+        org.junit.Assert.assertEquals(4, ico[4].toInt())
+
+        // Animated GIF89a encoder
+        val gif = eng.encodeAnimatedGif(listOf(small, redacted), delayMs = 250, maxDim = 64)
+        org.junit.Assert.assertEquals("GIF89a", String(gif.copyOfRange(0, 6)))
+        org.junit.Assert.assertEquals(0x3B.toByte(), gif.last())
+
+        // SVG rasterizer & procedural generators
+        val svgBmp = eng.rasterizeBasicSvg("<svg viewBox='0 0 100 100'><rect x='10' y='10' width='80' height='80' fill='#4F46E5'/><circle cx='50' cy='50' r='20' fill='#EC4899'/></svg>", 128, 128)
+        org.junit.Assert.assertEquals(128, svgBmp.width)
+        org.junit.Assert.assertEquals(200, eng.generatePlaceholderBitmap(200, 100, android.graphics.Color.DKGRAY, android.graphics.Color.WHITE, "DEMO").width)
+        org.junit.Assert.assertEquals(128, eng.generateTextFaviconBitmap("OK", android.graphics.Color.BLUE, android.graphics.Color.WHITE, sizePx = 128).width)
+        org.junit.Assert.assertEquals(160, eng.generateMeshGradient(160, 120, android.graphics.Color.MAGENTA, android.graphics.Color.CYAN, android.graphics.Color.BLUE, android.graphics.Color.YELLOW).width)
+        org.junit.Assert.assertEquals(160, eng.generatePatternBitmap(160, 120, "Dots", android.graphics.Color.BLACK, android.graphics.Color.WHITE).width)
+        org.junit.Assert.assertEquals(160, eng.generateNoiseTexture(160, 120, android.graphics.Color.DKGRAY, monochrome = true).width)
+    }
+
+    @Test
+    fun captureImageMeshGradient() {
+        val tool = ToolCatalog.byId.getValue("img_mesh_gradient")
+        renderAndSave("23_image_mesh_gradient.png", ThemeMode.LIGHT) {
+            ToolWorkspaceScreen(
+                tool = tool,
+                isFavorite = false,
+                droppedPayload = null,
+                onBack = {},
+                onToggleFavorite = {}
+            )
+        }
+    }
+
+    @Test
+    fun captureImagePlaceholderGenerator() {
+        val tool = ToolCatalog.byId.getValue("img_placeholder_gen")
+        renderAndSave("24_image_placeholder_gen.png", ThemeMode.LIGHT) {
+            ToolWorkspaceScreen(
+                tool = tool,
+                isFavorite = false,
+                droppedPayload = null,
+                onBack = {},
+                onToggleFavorite = {}
+            )
+        }
+    }
 }

@@ -539,4 +539,41 @@ class OmniKitEnginesTest {
         assertEquals(Triple(32, 40, 40), eng.snapToGrid(37.0, 8))
         assertEquals(4410, eng.generateNoisePcm("Pink", 0.1, 44100).size)
     }
+
+    @Test
+    fun allOneHundredOneImageToolsAndExtendedEngineWorkCorrectly() {
+        val imageTools = com.omnikit.app.data.ToolCatalog.allTools.filter {
+            it.category == com.omnikit.app.model.ToolCategory.IMAGES
+        }
+        assertEquals("Expected all 101 jellykit.site image tools", 101, imageTools.size)
+        assertEquals(
+            "Every tool ID in catalog must be unique",
+            com.omnikit.app.data.ToolCatalog.allTools.size,
+            com.omnikit.app.data.ToolCatalog.byId.size
+        )
+
+        val coreImageModes = setOf(
+            "editor", "screenshot", "compress", "compress_webp", "convert", "convert_png",
+            "convert_jpg", "convert_webp", "resize", "crop", "rotate", "flip",
+            "exif_inspect", "exif_strip", "batch", "batch_resize", "batch_convert",
+            "batch_compress", "batch_rotate", "batch_crop", "batch_transform",
+            "filters", "watermark", "remove_bg", "palette", "to_base64"
+        )
+        val pdfBridgeModes = setOf("images_to_pdf", "pdf_to_images")
+        imageTools.forEach { t ->
+            val handled = t.mode in coreImageModes ||
+                t.mode in pdfBridgeModes ||
+                t.mode in com.omnikit.app.ui.tools.IMAGE_EXTENDED_MODES
+            assertTrue("Unhandled image tool mode: ${t.id} (${t.mode})", handled)
+        }
+
+        val dotsCss = com.omnikit.app.engines.ImageExtendedEngine.buildCssPatternSnippet("Dots", "#111827", "#4F46E5", 24)
+        assertTrue(dotsCss.contains("radial-gradient") && dotsCss.contains("24px"))
+        val gridCss = com.omnikit.app.engines.ImageExtendedEngine.buildCssPatternSnippet("Grid", "#111827", "#4F46E5", 32)
+        assertTrue(gridCss.contains("linear-gradient") && gridCss.contains("32px"))
+        val stripesCss = com.omnikit.app.engines.ImageExtendedEngine.buildCssPatternSnippet("Stripes", "#111827", "#4F46E5", 20)
+        assertTrue(stripesCss.contains("repeating-linear-gradient"))
+        val checkerCss = com.omnikit.app.engines.ImageExtendedEngine.buildCssPatternSnippet("Checkerboard", "#111827", "#4F46E5", 28)
+        assertTrue(checkerCss.contains("conic-gradient"))
+    }
 }

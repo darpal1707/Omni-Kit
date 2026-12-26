@@ -77,8 +77,14 @@ fun ImageToolWorkspace(
     tool: ToolDefinition,
     droppedPayload: DroppedPayload?
 ) {
+    if (tool.mode in IMAGE_EXTENDED_MODES) {
+        ImageExtendedWorkspace(tool, droppedPayload)
+        return
+    }
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isBatchMode = tool.mode.startsWith("batch")
 
     var sourceUri by remember {
         mutableStateOf(
@@ -100,7 +106,7 @@ fun ImageToolWorkspace(
     val initialFormat = when (tool.mode) {
         "convert_png", "remove_bg", "avatar", "screenshot" -> "PNG"
         "convert_jpg" -> "JPEG"
-        "compress" -> "WEBP"
+        "compress", "compress_webp", "convert_webp" -> "WEBP"
         else -> "JPEG"
     }
     val socialPresetDim = when (tool.mode) {
@@ -113,7 +119,7 @@ fun ImageToolWorkspace(
     }
 
     var format by remember { mutableStateOf(initialFormat) }
-    var quality by remember { mutableIntStateOf(if (tool.mode == "compress") 72 else 90) }
+    var quality by remember { mutableIntStateOf(if (tool.mode in setOf("compress", "compress_webp", "batch_compress")) 72 else 90) }
     var brightness by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1f) }
     var saturation by remember { mutableFloatStateOf(1f) }
@@ -199,10 +205,10 @@ fun ImageToolWorkspace(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ElasticButton(
-                    text = if (tool.mode == "batch") "Pick Multiple Images" else "Pick Image",
+                    text = if (isBatchMode) "Pick Multiple Images${if (batchUris.isNotEmpty()) " (${batchUris.size})" else ""}" else "Pick Image",
                     icon = Icons.Rounded.AddPhotoAlternate,
                     onClick = {
-                        if (tool.mode == "batch") multiPicker.launch("image/*")
+                        if (isBatchMode) multiPicker.launch("image/*")
                         else singlePicker.launch("image/*")
                     },
                     modifier = Modifier.weight(1f)
@@ -262,11 +268,14 @@ fun ImageToolWorkspace(
 
         if (preview != null) {
             val isFullEditor = tool.mode == "editor" || tool.mode == "batch"
-            val showFormatCard = isFullEditor || tool.mode in setOf("compress", "convert", "convert_png", "convert_jpg", "to_base64", "exif_strip")
+            val showFormatCard = isFullEditor || tool.mode in setOf(
+                "compress", "compress_webp", "convert", "convert_png", "convert_jpg", "convert_webp",
+                "to_base64", "exif_strip", "batch_convert", "batch_compress"
+            )
             val showFilters = isFullEditor || tool.mode == "filters"
-            val showRotateFlip = isFullEditor || tool.mode == "rotate"
-            val showCrop = isFullEditor || tool.mode == "crop"
-            val showResize = isFullEditor || tool.mode == "resize" || tool.mode.startsWith("social_")
+            val showRotateFlip = isFullEditor || tool.mode in setOf("rotate", "flip", "batch_rotate", "batch_transform")
+            val showCrop = isFullEditor || tool.mode in setOf("crop", "batch_crop", "batch_transform")
+            val showResize = isFullEditor || tool.mode in setOf("resize", "batch_resize") || tool.mode.startsWith("social_")
             val showWatermark = isFullEditor || tool.mode == "watermark"
             val showScreenshotPad = isFullEditor || tool.mode == "screenshot"
             val showRemoveBg = isFullEditor || tool.mode == "remove_bg"
@@ -522,7 +531,7 @@ fun ImageToolWorkspace(
             // Export / Batch Export (Button to Progress morph!)
             item {
                 MorphingProgressButton(
-                    text = if (tool.mode == "batch" && batchUris.size > 1) "Export ${batchUris.size} Images as ZIP" else "Export & Share $format",
+                    text = if (isBatchMode && batchUris.size > 1) "Export ${batchUris.size} Images as ZIP" else "Export & Share $format",
                     icon = Icons.Rounded.Share,
                     state = exportState,
                     progress = exportProgress,
@@ -532,7 +541,7 @@ fun ImageToolWorkspace(
                             exportState = MorphButtonState.RUNNING
                             exportProgress = 0.25f
                             val ext = format.lowercase().replace("jpeg", "jpg")
-                            if (tool.mode == "batch" && batchUris.size > 1) {
+                            if (isBatchMode && batchUris.size > 1) {
                                 val entries = withContext(Dispatchers.IO) {
                                     batchUris.mapIndexedNotNull { idx, u ->
                                         exportProgress = 0.25f + 0.65f * ((idx + 1f) / batchUris.size)
@@ -542,7 +551,14 @@ fun ImageToolWorkspace(
                                                 ImageEditParams(
                                                     brightness = brightness, contrast = contrast, saturation = saturation,
                                                     filterPreset = filterPreset, rotationDeg = rotation,
-                                                    targetWidth = targetW.toIntOrNull(), targetHeight = targetH.toIntOrNull()
+                                                    flipH = flipH, flipV = flipV,
+                                                    watermarkText = watermark,
+                                                    targetWidth = targetW.toIntOrNull()?.coerceIn(32, 4096),
+                                                    targetHeight = targetH.toIntOrNull()?.coerceIn(32, 4096),
+                                                    cropRatio = cropRatio,
+                                                    screenshotPadding = screenshotPad,
+                                                    removeSolidBgTolerance = removeBgTol,
+                                                    circularAvatar = circularAvatar
                                                 )
                                             )
                                             val (bytes, _) = ImageEngine.compressBitmap(edited, format, quality)
@@ -551,7 +567,7 @@ fun ImageToolWorkspace(
                                     }
                                 }
                                 val zip = FileEngine.createZip(entries)
-                                val file = FileExportHelper.exportFile(context, "omnikit_batch_images.zip", zip)
+                                val file = FileExportHelper.exportFile(context, "omnikit_${tool.id}.zip", zip)
                                 exportProgress = 1f
                                 exportState = MorphButtonState.DONE
                                 FileExportHelper.shareFile(context, file, "application/zip")
