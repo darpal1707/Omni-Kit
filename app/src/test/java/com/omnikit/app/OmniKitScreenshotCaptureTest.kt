@@ -764,4 +764,117 @@ class OmniKitScreenshotCaptureTest {
             )
         }
     }
+
+    @Test
+    fun pdfExtendedEngineEndToEndPdfBoxOperationsWork() {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(composeRule.activity.applicationContext)
+        val eng = com.omnikit.app.engines.PdfExtendedEngine
+
+        // 1. Authoring converters: Text, Markdown, HTML, LaTeX, CSV, DOCX, PPTX -> real selectable-text PDFs
+        val mdPdf = eng.markdownToPdf("# OmniKit Report\n\nSecretToken123 on page one.\n\n## Details\n- Bullet alpha\n- Bullet beta")
+        org.junit.Assert.assertEquals("%PDF-", String(mdPdf.copyOfRange(0, 5)))
+        val htmlPdf = eng.htmlToPdf("<h1>HTML Title</h1><p>Hello from HTML</p><script>alert(1)</script>")
+        org.junit.Assert.assertEquals("%PDF-", String(htmlPdf.copyOfRange(0, 5)))
+        val texPdf = eng.latexToPdf("\\title{Euler Notes}\\section{Math}\\begin{equation}\\frac{1}{n^2}\\end{equation}")
+        org.junit.Assert.assertEquals("%PDF-", String(texPdf.copyOfRange(0, 5)))
+        val csvPdf = eng.excelOrCsvToPdf("Name,Score\nAlice,95\nBob,88".toByteArray(), "scores.csv")
+        org.junit.Assert.assertEquals("%PDF-", String(csvPdf.copyOfRange(0, 5)))
+
+        // Synthetic DOCX & PPTX ZIP verification
+        val docxBytes = com.omnikit.app.engines.FileEngine.createZip(
+            listOf("word/document.xml" to "<w:document><w:body><w:p><w:r><w:t>Hello Word PDF</w:t></w:r></w:p></w:body></w:document>".toByteArray())
+        )
+        val docxPdf = eng.docxToPdf(docxBytes)
+        org.junit.Assert.assertEquals("%PDF-", String(docxPdf.copyOfRange(0, 5)))
+
+        val pptxBytes = com.omnikit.app.engines.FileEngine.createZip(
+            listOf("ppt/slides/slide1.xml" to "<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Slide One Title</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>".toByteArray())
+        )
+        val pptxPdf = eng.pptxToPdf(pptxBytes)
+        org.junit.Assert.assertEquals("%PDF-", String(pptxPdf.copyOfRange(0, 5)))
+
+        // 2. Build a 3-page PDF for page ops, metadata, stamps, inspectors & redaction
+        val multiText = (1..3).joinToString("\n\n") { p -> (1..38).joinToString("\n") { "Page $p line $it SecretToken123" } }
+        val multiPdf = eng.textToPdf(multiText)
+        val struct = eng.inspectStructure(multiPdf)
+        org.junit.Assert.assertTrue(struct.pageCount >= 2)
+        org.junit.Assert.assertTrue(struct.fonts.isNotEmpty())
+
+        val wc = eng.countWords(multiPdf)
+        org.junit.Assert.assertTrue(wc.totalWords > 100)
+        org.junit.Assert.assertTrue(eng.pdfToSemanticHtml(multiPdf, "Demo").contains("<section"))
+
+        // Reorder, Reverse, Odd/Even, Interleave, N-up, Booklet, Crop, Resize, Margins
+        val reversed = eng.reversePages(multiPdf)
+        org.junit.Assert.assertEquals(struct.pageCount, eng.inspectStructure(reversed).pageCount)
+        val oddOnly = eng.extractOddOrEvenPages(multiPdf, keepOdd = true)
+        org.junit.Assert.assertTrue(eng.inspectStructure(oddOnly).pageCount >= 1)
+        val interleaved = eng.interleaveFrontAndBack(mdPdf, htmlPdf, reverseBack = false)
+        org.junit.Assert.assertEquals(2, eng.inspectStructure(interleaved).pageCount)
+        val nup = eng.buildNupPdf(interleaved, pagesPerSheet = 2)
+        org.junit.Assert.assertEquals(1, eng.inspectStructure(nup).pageCount)
+        val booklet = eng.buildBookletPdf(interleaved)
+        org.junit.Assert.assertTrue(eng.inspectStructure(booklet).pageCount >= 1)
+        val resized = eng.resizePdfPages(mdPdf, "Letter")
+        org.junit.Assert.assertEquals("Letter", eng.inspectStructure(resized).pageDimensions.first().paperName)
+        val margined = eng.addMarginsToPdf(mdPdf, 24f, 24f, 24f, 24f)
+        org.junit.Assert.assertTrue(eng.inspectStructure(margined).pageDimensions.first().widthPt > 620f)
+        val cropped = eng.cropPdfPages(mdPdf, 20f, 20f, 20f, 20f, autoTrimWhitespace = false)
+        org.junit.Assert.assertTrue(eng.inspectStructure(cropped).pageDimensions.first().widthPt < 560f)
+
+        // Header/Footer, Bates, Annotate, Metadata edit & strip, Size Analyzer
+        val batesPdf = eng.addBatesNumbering(mdPdf, "LEGAL-", "", 1, 6, "Bottom Right")
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(batesPdf).use { doc ->
+            org.junit.Assert.assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc).contains("LEGAL-000001"))
+        }
+        val withMeta = eng.updateMetadata(mdPdf, com.omnikit.app.engines.PdfMetadataInfo(title = "Clean Title", author = "OmniKit"))
+        org.junit.Assert.assertEquals("Clean Title", eng.readMetadata(withMeta).title)
+        val strippedMeta = eng.removeAllMetadata(withMeta)
+        org.junit.Assert.assertEquals("", eng.readMetadata(strippedMeta).title)
+        org.junit.Assert.assertTrue(eng.analyzeSize(mdPdf).totalFileBytes > 500)
+
+        // Secure Redact truly destroys underlying text layer!
+        val (redactedPdf, hits) = eng.redactPdfSecure(mdPdf, listOf("SecretToken123"))
+        org.junit.Assert.assertTrue("Expected at least 1 match for SecretToken123", hits >= 1)
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(redactedPdf).use { doc ->
+            val remainingText = com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc)
+            org.junit.Assert.assertFalse("Redacted token must not remain in text layer", remainingText.contains("SecretToken123"))
+        }
+
+        // Restrict permissions (no open password, encrypted permissions)
+        val restricted = eng.restrictPdfPermissions(mdPdf, "owner123", allowPrint = false, allowCopy = false, allowModify = false, allowFillForms = true, allowAnnotate = false)
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(restricted).use { doc ->
+            org.junit.Assert.assertTrue(doc.isEncrypted)
+        }
+    }
+
+    @Test
+    fun capturePdfLatexEditor() {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(composeRule.activity.applicationContext)
+        val tool = ToolCatalog.byId.getValue("pdf_latex_editor")
+        renderAndSave("25_pdf_latex_editor.png", ThemeMode.LIGHT) {
+            ToolWorkspaceScreen(
+                tool = tool,
+                isFavorite = false,
+                droppedPayload = null,
+                onBack = {},
+                onToggleFavorite = {}
+            )
+        }
+    }
+
+    @Test
+    fun capturePdfMarkdownToPdf() {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(composeRule.activity.applicationContext)
+        val tool = ToolCatalog.byId.getValue("markdown_to_pdf")
+        renderAndSave("26_pdf_markdown_to_pdf.png", ThemeMode.LIGHT) {
+            ToolWorkspaceScreen(
+                tool = tool,
+                isFavorite = false,
+                droppedPayload = null,
+                onBack = {},
+                onToggleFavorite = {}
+            )
+        }
+    }
 }

@@ -576,4 +576,49 @@ class OmniKitEnginesTest {
         val checkerCss = com.omnikit.app.engines.ImageExtendedEngine.buildCssPatternSnippet("Checkerboard", "#111827", "#4F46E5", 28)
         assertTrue(checkerCss.contains("conic-gradient"))
     }
+
+    @Test
+    fun allSixtyFourPdfToolsAndPureHelpersWorkCorrectly() {
+        val pdfTools = com.omnikit.app.data.ToolCatalog.allTools.filter {
+            it.category == com.omnikit.app.model.ToolCategory.PDF
+        }
+        assertEquals("Expected all 64 jellykit.site PDF tools", 64, pdfTools.size)
+        assertEquals(
+            "Every tool ID in catalog must be unique",
+            com.omnikit.app.data.ToolCatalog.allTools.size,
+            com.omnikit.app.data.ToolCatalog.byId.size
+        )
+
+        val corePdfModes = setOf(
+            "sign", "studio", "merge", "compress", "split", "images_to_pdf", "pdf_to_images",
+            "viewer", "extract", "delete", "rotate", "duplicate", "watermark",
+            "page_numbers", "to_text", "protect", "unlock"
+        )
+        pdfTools.forEach { t ->
+            val handled = t.mode in corePdfModes || t.mode in com.omnikit.app.ui.tools.PDF_EXTENDED_MODES
+            assertTrue("Unhandled PDF tool mode: ${t.id} (${t.mode})", handled)
+        }
+
+        val eng = com.omnikit.app.engines.PdfExtendedEngine
+        assertEquals("A4", eng.detectPaperName(595.28f, 841.89f))
+        assertEquals("Letter", eng.detectPaperName(612f, 792f))
+        assertEquals("Legal", eng.detectPaperName(612f, 1008f))
+        assertEquals("A3", eng.detectPaperName(841.89f, 1190.55f))
+        assertEquals("A5", eng.detectPaperName(419.53f, 595.28f))
+
+        assertEquals(listOf(4 to 1, 2 to 3), eng.computeBookletImpositionPairs(4))
+        assertEquals(listOf(null to 1, 2 to null, 6 to 3, 4 to 5), eng.computeBookletImpositionPairs(6))
+        assertEquals("ACME-000042-CONF", eng.formatBatesNumber("ACME-", 42, 6, "-CONF"))
+
+        val mdBlocks = eng.parseMarkdownBlocks("# Title\n- Item 1\n> Quote\n```\ncode()\n```")
+        assertTrue(mdBlocks.any { it is com.omnikit.app.engines.DocBlock.Heading })
+        assertTrue(mdBlocks.any { it is com.omnikit.app.engines.DocBlock.Bullet })
+        assertTrue(mdBlocks.any { it is com.omnikit.app.engines.DocBlock.Quote })
+        assertTrue(mdBlocks.any { it is com.omnikit.app.engines.DocBlock.Code })
+
+        val texBlocks = eng.parseLatexToBlocks("\\title{Paper}\n\\section{Intro}\n\\begin{equation}\\frac{1}{2}\\end{equation}")
+        assertTrue(texBlocks.any { it is com.omnikit.app.engines.DocBlock.Title })
+        assertTrue(texBlocks.any { it is com.omnikit.app.engines.DocBlock.Heading })
+        assertTrue(texBlocks.any { it is com.omnikit.app.engines.DocBlock.Equation && it.text.contains("(1)/(2)") })
+    }
 }

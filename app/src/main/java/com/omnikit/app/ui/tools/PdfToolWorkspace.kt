@@ -123,6 +123,10 @@ fun PdfToolWorkspace(
         ImagesToPdfWorkspace(droppedPayload = droppedPayload)
         return
     }
+    if (tool.mode in PDF_EXTENDED_MODES) {
+        PdfExtendedWorkspace(tool = tool, droppedPayload = droppedPayload)
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 

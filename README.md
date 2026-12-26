@@ -4,11 +4,11 @@ A 100% local, privacy-first native Android utility suite inspired by `jellykit.s
 
 ## Download Latest Release
 
-[![Download OmniKit APK](https://img.shields.io/badge/Download_APK-v1.1.1_(8.5_MB)-673AB7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
+[![Download OmniKit APK](https://img.shields.io/badge/Download_APK-v1.1.2_(8.5_MB)-673AB7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
 [![All Releases](https://img.shields.io/badge/GitHub-Releases-D81B60?style=for-the-badge&logo=github&logoColor=white)](https://github.com/darpal1707/Omni-Kit/releases/latest)
 
-- **Direct APK Download (Android 8.0+ / API 26+)**: [`OmniKit.apk` (v1.1.1 · 8.5 MB)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
-- **Release Notes**: [View Latest Release (`v1.1.1`) on GitHub](https://github.com/darpal1707/Omni-Kit/releases/latest)
+- **Direct APK Download (Android 8.0+ / API 26+)**: [`OmniKit.apk` (v1.1.2 · 8.5 MB)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
+- **Release Notes**: [View Latest Release (`v1.1.2`) on GitHub](https://github.com/darpal1707/Omni-Kit/releases/latest)
 
 ---
 
@@ -20,7 +20,7 @@ A 100% local, privacy-first native Android utility suite inspired by `jellykit.s
 | :---: | :---: |
 | <img src="docs/screenshots/01_home_light.png" width="240" alt="OmniKit Home Light" /> | <img src="docs/screenshots/02_home_dark.png" width="240" alt="OmniKit Home Dark" /> |
 
-| All Tools (300+) | Universal Drop |
+| All Tools (350+) | Universal Drop |
 | :---: | :---: |
 | <img src="docs/screenshots/03_tools_catalog.png" width="240" alt="OmniKit All Tools Catalog" /> | <img src="docs/screenshots/04_universal_drop.png" width="240" alt="OmniKit Universal Drop" /> |
 
@@ -39,7 +39,7 @@ A 100% local, privacy-first native Android utility suite inspired by `jellykit.s
 ## Highlights
 
 - **Zero `INTERNET` permission** — every image edit, PDF signature, CSV chart export, password, invoice, and media inspection runs strictly on-device.
-- **300+ native offline tools across 13 categories**: Images (all 101 JellyKit image flows), Utilities (all 91 JellyKit utility flows), PDF, Data, Developer, Text, Design, Career, Files, Business, Social, Security, and Media.
+- **350+ native offline tools across 13 categories**: Images (all 101 JellyKit image flows), Utilities (all 91 JellyKit utility flows), PDF (all 64 JellyKit PDF flows), Data, Developer, Text, Design, Career, Files, Business, Social, Security, and Media.
 - **Selection-Scoped PDF Studio (`v1.0.2`)**: Clean 2-column page action buttons (`Rotate left`, `Rotate right`, `Duplicate`, `Delete`, `Move to start`, `Move to end`, `Reverse`, `Blank page`, `Extract selected to new PDF`), collapsible per-page `Watermark`, and multi-document `Add PDFs or images` — every action applies strictly to the selected page(s), never mutating unselected pages.
 - **Visual Split PDF & Full-Screen Page Inspector**: Tap any rendered PDF page to expand into a high-resolution pinch-to-zoom full-screen viewer, remove or restore individual pages visually alongside quick range helpers, and export kept pages directly to PDF.
 - **Universal Drop & Android Share Receiver**: Pick any file, paste clipboard text, or share from another Android app to auto-detect type/magic bytes and launch matching tools.
