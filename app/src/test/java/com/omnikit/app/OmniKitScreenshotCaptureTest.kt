@@ -877,4 +877,67 @@ class OmniKitScreenshotCaptureTest {
             )
         }
     }
+
+    @Test
+    fun imageExifOrientationAndRotateNeverStretchDimensions() {
+        // Raw phone portrait photo stored as 400x200 landscape + EXIF ORIENTATION_ROTATE_90
+        val rawLandscape = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
+        val upright = com.omnikit.app.engines.ImageEngine.applyExifOrientation(
+            rawLandscape,
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90
+        )
+        org.junit.Assert.assertEquals("EXIF 90° portrait photo must become 200w", 200, upright.width)
+        org.junit.Assert.assertEquals("EXIF 90° portrait photo must become 400h", 400, upright.height)
+
+        // Rotate +90° with null targetWidth/targetHeight must swap cleanly to 400x200 without stretching
+        val rot90 = com.omnikit.app.engines.ImageEngine.applyEdits(
+            upright,
+            com.omnikit.app.engines.ImageEditParams(rotationDeg = 90f, targetWidth = null, targetHeight = null)
+        )
+        org.junit.Assert.assertEquals(400, rot90.width)
+        org.junit.Assert.assertEquals(200, rot90.height)
+
+        // Rotate 180° stays 200x400
+        val rot180 = com.omnikit.app.engines.ImageEngine.applyEdits(
+            upright,
+            com.omnikit.app.engines.ImageEditParams(rotationDeg = 180f, targetWidth = null, targetHeight = null)
+        )
+        org.junit.Assert.assertEquals(200, rot180.width)
+        org.junit.Assert.assertEquals(400, rot180.height)
+    }
+
+    @Test
+    fun capturePdfExtractOddEvenPreview() {
+        val tool = ToolCatalog.byId.getValue("pdf_extract_odd_even")
+        val mockPages = listOf(
+            createSyntheticPdfPageBitmap(1, "Cover Summary", android.graphics.Color.rgb(103, 58, 183)),
+            createSyntheticPdfPageBitmap(2, "Back Scan Notes", android.graphics.Color.rgb(198, 40, 40)),
+            createSyntheticPdfPageBitmap(3, "Q4 Revenue Data", android.graphics.Color.rgb(0, 137, 123)),
+            createSyntheticPdfPageBitmap(4, "Appendix Table", android.graphics.Color.rgb(21, 101, 192))
+        )
+        renderAndSave("27_pdf_extract_odd_even.png", ThemeMode.LIGHT) {
+            com.omnikit.app.ui.tools.PdfToolWorkspace(
+                tool = tool,
+                droppedPayload = null,
+                previewThumbnailsOverride = mockPages
+            )
+        }
+    }
+
+    @Test
+    fun capturePdfBatesPreview() {
+        val tool = ToolCatalog.byId.getValue("pdf_bates")
+        val mockPages = listOf(
+            createSyntheticPdfPageBitmap(1, "Exhibit A", android.graphics.Color.rgb(79, 70, 229)),
+            createSyntheticPdfPageBitmap(2, "Exhibit B", android.graphics.Color.rgb(0, 137, 123)),
+            createSyntheticPdfPageBitmap(3, "Exhibit C", android.graphics.Color.rgb(216, 27, 96))
+        )
+        renderAndSave("28_pdf_bates_preview.png", ThemeMode.LIGHT) {
+            com.omnikit.app.ui.tools.PdfToolWorkspace(
+                tool = tool,
+                droppedPayload = null,
+                previewThumbnailsOverride = mockPages
+            )
+        }
+    }
 }

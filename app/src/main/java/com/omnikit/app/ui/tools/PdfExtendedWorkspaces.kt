@@ -6,8 +6,12 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,11 +19,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -30,9 +37,11 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,8 +61,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,7 +72,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.omnikit.app.engines.FileEngine
 import com.omnikit.app.engines.ImageExtendedEngine
 import com.omnikit.app.engines.PdfComparePageResult
@@ -76,7 +90,9 @@ import com.omnikit.app.model.ToolDefinition
 import com.omnikit.app.ui.components.CopyShareRow
 import com.omnikit.app.ui.components.ElasticButton
 import com.omnikit.app.ui.components.ElasticPill
+import com.omnikit.app.ui.components.ExpressiveProcessingBanner
 import com.omnikit.app.ui.components.MetricPill
+import com.omnikit.app.ui.components.SkeletonHandoffContainer
 import com.omnikit.app.ui.components.TapPillGlideSegmentBar
 import com.omnikit.app.util.FileExportHelper
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -156,7 +172,8 @@ e^{i\pi} + 1 = 0 \quad \text{and} \quad \sum_{n=1}^{\infty} \frac{1}{n^2} = \fra
 @Composable
 fun PdfExtendedWorkspace(
     tool: ToolDefinition,
-    droppedPayload: DroppedPayload?
+    droppedPayload: DroppedPayload?,
+    previewThumbnailsOverride: List<Bitmap>? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -172,12 +189,16 @@ fun PdfExtendedWorkspace(
     var pdfBytes by remember(tool.id) { mutableStateOf<ByteArray?>(null) }
     var secondPdfBytes by remember(tool.id) { mutableStateOf<ByteArray?>(null) }
     var docFileName by remember(tool.id) { mutableStateOf("document.pdf") }
-    var thumbnails by remember(tool.id) { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var thumbnails by remember(tool.id) { mutableStateOf(previewThumbnailsOverride ?: emptyList()) }
+    var secondThumbnails by remember(tool.id) { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var fullScreenTileIndex by remember(tool.id) { mutableStateOf<Int?>(null) }
     var busy by remember(tool.id) { mutableStateOf(false) }
     var statusText by remember(tool.id) { mutableStateOf("") }
 
     // Page org state
-    var pageOrder by remember(tool.id) { mutableStateOf<List<Int>>(emptyList()) }
+    var pageOrder by remember(tool.id) {
+        mutableStateOf(previewThumbnailsOverride?.let { (1..it.size).toList() } ?: emptyList())
+    }
     var keepOdd by remember(tool.id) { mutableStateOf(true) }
     var reverseBack by remember(tool.id) { mutableStateOf(true) }
     var nupCount by remember(tool.id) { mutableIntStateOf(4) }
@@ -308,6 +329,7 @@ fun PdfExtendedWorkspace(
             runCatching {
                 val b2 = PdfExtendedEngine.readUriBytes(context, u2)
                 secondPdfBytes = b2
+                secondThumbnails = PdfEngine.renderPageThumbnails(context, u2, maxPages = 30, thumbWidth = 320).getOrDefault(emptyList())
                 val b1 = pdfBytes
                 if (mode == "pdf_compare" && b1 != null) {
                     comparePages = PdfExtendedEngine.comparePdfs(b1, b2)
@@ -373,6 +395,67 @@ fun PdfExtendedWorkspace(
         Toast.makeText(context, "Exported $outName locally!", Toast.LENGTH_SHORT).show()
     }
 
+    // Build context-aware live visual preview tiles for EVERY PDF-backed mode
+    val previewTiles = remember(
+        mode, thumbnails, secondThumbnails, pageOrder, keepOdd, reverseBack,
+        nupCount, paperSize, autoTrimCrop, marginTop, marginRight, marginBottom, marginLeft,
+        activePageIdx, annotKind, annotText, regLeft, regTop, regW, regH,
+        redactTerms, redactUseBox, batesPrefix, batesSuffix, batesStart, batesDigits,
+        dateText, stampCorner, hfTL, hfTC, hfTR, hfBL, hfBC, hfBR, docFileName,
+        structReport, sizeReport, wordReport
+    ) {
+        buildExtendedPreviewTiles(
+            mode = mode,
+            thumbnails = thumbnails,
+            secondThumbnails = secondThumbnails,
+            pageOrder = pageOrder,
+            keepOdd = keepOdd,
+            reverseBack = reverseBack,
+            nupCount = nupCount,
+            paperSize = paperSize,
+            autoTrimCrop = autoTrimCrop,
+            marginTop = marginTop,
+            marginRight = marginRight,
+            marginBottom = marginBottom,
+            marginLeft = marginLeft,
+            activePageIdx = activePageIdx,
+            annotKind = annotKind,
+            annotText = annotText,
+            regLeft = regLeft,
+            regTop = regTop,
+            regW = regW,
+            regH = regH,
+            redactUseBox = redactUseBox,
+            batesPrefix = batesPrefix,
+            batesSuffix = batesSuffix,
+            batesStart = batesStart.toIntOrNull() ?: 1,
+            batesDigits = batesDigits,
+            dateText = dateText,
+            stampCorner = stampCorner,
+            hfHeader = listOf(hfTL, hfTC, hfTR).filter { it.isNotBlank() }.joinToString("  ·  "),
+            hfFooter = listOf(hfBL, hfBC, hfBR).filter { it.isNotBlank() }.joinToString("  ·  "),
+            docFileName = docFileName,
+            structReport = structReport,
+            sizeReport = sizeReport,
+            wordReport = wordReport
+        )
+    }
+
+    fullScreenTileIndex?.let { activeIdx ->
+        if (activeIdx in previewTiles.indices) {
+            PdfExtendedFullScreenDialog(
+                tiles = previewTiles,
+                currentIndex = activeIdx,
+                onNavigate = { fullScreenTileIndex = it.coerceIn(0, previewTiles.lastIndex) },
+                onDismiss = { fullScreenTileIndex = null }
+            )
+        }
+    }
+
+    val showTopPreviewStrip = !isTextAuthorMode && !isOfficeMode &&
+        mode != "pdf_presentation" &&
+        !(mode == "pdf_compare" && comparePages.isNotEmpty())
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -423,7 +506,7 @@ fun PdfExtendedWorkspace(
                         onClick = { docPicker.launch("*/*") }
                     )
                     else -> ElasticButton(
-                        text = if (pdfBytes != null) "Change PDF ($docFileName)" else "Pick PDF Document",
+                        text = if (pdfBytes != null || previewThumbnailsOverride != null) "Change PDF ($docFileName)" else "Pick PDF Document",
                         icon = Icons.Rounded.PictureAsPdf,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { pdfPicker.launch("application/pdf") }
@@ -432,9 +515,30 @@ fun PdfExtendedWorkspace(
             }
         }
 
+        if (busy) {
+            item { ExpressiveProcessingBanner("Rendering PDF preview on-device…") }
+        }
+
         if (statusText.isNotEmpty()) {
             item {
                 MetricPill("Status", statusText, Modifier.fillMaxWidth())
+            }
+        }
+
+        // Universal Live Visual PDF Page Preview Strip (with per-mode badges, selected/removed status & tap-to-zoom)
+        if (showTopPreviewStrip && (previewTiles.isNotEmpty() || busy)) {
+            item {
+                PdfVisualPreviewStrip(
+                    mode = mode,
+                    tiles = previewTiles,
+                    isLoading = busy && previewTiles.isEmpty(),
+                    onTapTile = { idx ->
+                        if (mode in setOf("pdf_annotate", "pdf_screenshot")) {
+                            activePageIdx = idx
+                        }
+                        fullScreenTileIndex = idx
+                    }
+                )
             }
         }
 
@@ -527,7 +631,7 @@ fun PdfExtendedWorkspace(
         }
 
         // ==================== PDF-Backed Flows ====================
-        val bytes = pdfBytes
+        val bytes = pdfBytes ?: if (previewThumbnailsOverride != null) ByteArray(0) else null
         if (bytes != null) {
             when (mode) {
                 "pdf_reorder" -> {
@@ -560,6 +664,7 @@ fun PdfExtendedWorkspace(
                                 }
                             }
                             ElasticButton("Export Reordered PDF", icon = Icons.Rounded.Share, modifier = Modifier.fillMaxWidth(), onClick = {
+                                if (bytes.isEmpty()) return@ElasticButton
                                 scope.launch(Dispatchers.Default) {
                                     val out = PdfExtendedEngine.reorderPages(bytes, pageOrder)
                                     withContext(Dispatchers.Main) { exportAndSharePdf(out, "reordered") }
@@ -574,6 +679,7 @@ fun PdfExtendedWorkspace(
                         UtilCard("Reverse Page Order (${thumbnails.size} pages)") {
                             Text("Pages will be saved in reverse order: ${thumbnails.size} down to 1.", style = MaterialTheme.typography.bodyMedium)
                             ElasticButton("Reverse & Export PDF", icon = Icons.Rounded.Share, modifier = Modifier.fillMaxWidth(), onClick = {
+                                if (bytes.isEmpty()) return@ElasticButton
                                 scope.launch(Dispatchers.Default) {
                                     val out = PdfExtendedEngine.reversePages(bytes)
                                     withContext(Dispatchers.Main) { exportAndSharePdf(out, "reversed") }
@@ -585,13 +691,32 @@ fun PdfExtendedWorkspace(
 
                 "pdf_odd_even" -> {
                     item {
+                        val totalP = thumbnails.size
+                        val selectedPages = (1..totalP).filter { (it % 2 == 1) == keepOdd }
+                        val removedPages = (1..totalP).filter { (it % 2 == 1) != keepOdd }
                         UtilCard("Extract Odd or Even Pages") {
                             TapPillGlideSegmentBar(
                                 options = listOf("Odd Pages (1, 3, 5…)", "Even Pages (2, 4, 6…)"),
                                 selectedIndex = if (keepOdd) 0 else 1,
                                 onSelect = { keepOdd = it == 0 }
                             )
-                            ElasticButton("Extract & Export PDF", icon = Icons.Rounded.Share, modifier = Modifier.fillMaxWidth(), onClick = {
+                            if (totalP > 0) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    MetricPill(
+                                        "Selected (${selectedPages.size})",
+                                        selectedPages.joinToString(", ").ifBlank { "None" },
+                                        Modifier.weight(1f)
+                                    )
+                                    MetricPill(
+                                        "Removed (${removedPages.size})",
+                                        removedPages.joinToString(", ").ifBlank { "None" },
+                                        Modifier.weight(1f),
+                                        accent = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                            ElasticButton("Extract ${selectedPages.size} ${if (keepOdd) "Odd" else "Even"} Page(s) to PDF", icon = Icons.Rounded.Share, modifier = Modifier.fillMaxWidth(), onClick = {
+                                if (bytes.isEmpty()) return@ElasticButton
                                 scope.launch(Dispatchers.Default) {
                                     runCatching { PdfExtendedEngine.extractOddOrEvenPages(bytes, keepOdd) }
                                         .onSuccess { out -> withContext(Dispatchers.Main) { exportAndSharePdf(out, if (keepOdd) "odd" else "even") } }
@@ -1324,6 +1449,588 @@ fun PdfExtendedWorkspace(
                 UtilCard(tool.name) {
                     Text(tool.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Pick a PDF document above to run this tool 100% offline on your device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+private enum class PdfTileState { NEUTRAL, SELECTED, REMOVED, ACCENT }
+
+private data class PdfPreviewTile(
+    val bitmap: Bitmap,
+    val title: String,
+    val badgeText: String? = null,
+    val state: PdfTileState = PdfTileState.NEUTRAL,
+    val overlayKind: String? = null,
+    val overlayRect: RectF? = null,
+    val headerPreview: String? = null,
+    val footerPreview: String? = null
+)
+
+private fun buildExtendedPreviewTiles(
+    mode: String,
+    thumbnails: List<Bitmap>,
+    secondThumbnails: List<Bitmap>,
+    pageOrder: List<Int>,
+    keepOdd: Boolean,
+    reverseBack: Boolean,
+    nupCount: Int,
+    paperSize: String,
+    autoTrimCrop: Boolean,
+    marginTop: Float,
+    marginRight: Float,
+    marginBottom: Float,
+    marginLeft: Float,
+    activePageIdx: Int,
+    annotKind: String,
+    annotText: String,
+    regLeft: Float,
+    regTop: Float,
+    regW: Float,
+    regH: Float,
+    redactUseBox: Boolean,
+    batesPrefix: String,
+    batesSuffix: String,
+    batesStart: Int,
+    batesDigits: Int,
+    dateText: String,
+    stampCorner: String,
+    hfHeader: String,
+    hfFooter: String,
+    docFileName: String,
+    structReport: PdfStructureReport?,
+    sizeReport: PdfSizeBreakdown?,
+    wordReport: PdfWordCountReport?
+): List<PdfPreviewTile> {
+    if (thumbnails.isEmpty()) return emptyList()
+    val total = thumbnails.size
+
+    return when (mode) {
+        "pdf_odd_even" -> thumbnails.mapIndexed { idx, bmp ->
+            val pNum = idx + 1
+            val selected = (pNum % 2 == 1) == keepOdd
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page $pNum",
+                badgeText = if (selected) "Selected ✓" else "Removed ✕",
+                state = if (selected) PdfTileState.SELECTED else PdfTileState.REMOVED
+            )
+        }
+
+        "pdf_reverse" -> thumbnails.indices.reversed().mapIndexed { outIdx, origIdx ->
+            PdfPreviewTile(
+                bitmap = thumbnails[origIdx],
+                title = "New #${outIdx + 1}",
+                badgeText = "was P${origIdx + 1}",
+                state = PdfTileState.SELECTED
+            )
+        }
+
+        "pdf_reorder" -> {
+            val order = if (pageOrder.size == total) pageOrder else (1..total).toList()
+            order.mapIndexedNotNull { pos, pNum ->
+                thumbnails.getOrNull(pNum - 1)?.let { bmp ->
+                    PdfPreviewTile(
+                        bitmap = bmp,
+                        title = "Pos ${pos + 1}",
+                        badgeText = "Orig P$pNum",
+                        state = if (pNum != pos + 1) PdfTileState.SELECTED else PdfTileState.NEUTRAL
+                    )
+                }
+            }
+        }
+
+        "pdf_interleave" -> {
+            if (secondThumbnails.isEmpty()) {
+                thumbnails.mapIndexed { idx, bmp ->
+                    PdfPreviewTile(bmp, "Front P${idx + 1}", "Front", PdfTileState.SELECTED)
+                }
+            } else {
+                val backList = if (reverseBack) {
+                    secondThumbnails.indices.reversed().map { (it + 1) to secondThumbnails[it] }
+                } else {
+                    secondThumbnails.indices.map { (it + 1) to secondThumbnails[it] }
+                }
+                val out = mutableListOf<PdfPreviewTile>()
+                val count = maxOf(thumbnails.size, backList.size)
+                for (i in 0 until count) {
+                    if (i < thumbnails.size) {
+                        out += PdfPreviewTile(thumbnails[i], "#${out.size + 1} Front", "Front P${i + 1}", PdfTileState.SELECTED)
+                    }
+                    if (i < backList.size) {
+                        val (origBackNum, bmp) = backList[i]
+                        out += PdfPreviewTile(bmp, "#${out.size + 1} Back", "Back P$origBackNum", PdfTileState.ACCENT)
+                    }
+                }
+                out
+            }
+        }
+
+        "pdf_nup" -> thumbnails.mapIndexed { idx, bmp ->
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = "Sheet ${(idx / nupCount) + 1} · #${(idx % nupCount) + 1}",
+                state = PdfTileState.SELECTED
+            )
+        }
+
+        "pdf_booklet" -> {
+            val pairs = PdfExtendedEngine.computeBookletImpositionPairs(total)
+            val pageToSpread = mutableMapOf<Int, String>()
+            pairs.forEachIndexed { sIdx, (l, r) ->
+                if (l != null) pageToSpread[l] = "Sheet ${sIdx + 1} L"
+                if (r != null) pageToSpread[r] = "Sheet ${sIdx + 1} R"
+            }
+            thumbnails.mapIndexed { idx, bmp ->
+                PdfPreviewTile(
+                    bitmap = bmp,
+                    title = "Page ${idx + 1}",
+                    badgeText = pageToSpread[idx + 1] ?: "Booklet",
+                    state = PdfTileState.SELECTED
+                )
+            }
+        }
+
+        "pdf_crop" -> thumbnails.mapIndexed { idx, bmp ->
+            val cropRect = if (autoTrimCrop) {
+                RectF(0.06f, 0.06f, 0.94f, 0.94f)
+            } else {
+                RectF(
+                    (marginLeft / 595f).coerceIn(0f, 0.42f),
+                    (marginTop / 842f).coerceIn(0f, 0.42f),
+                    (1f - marginRight / 595f).coerceIn(0.58f, 1f),
+                    (1f - marginBottom / 842f).coerceIn(0.58f, 1f)
+                )
+            }
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = if (autoTrimCrop) "Auto-Trim" else "Crop Preview",
+                state = PdfTileState.SELECTED,
+                overlayKind = "crop",
+                overlayRect = cropRect
+            )
+        }
+
+        "pdf_margins" -> thumbnails.mapIndexed { idx, bmp ->
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = "+${marginLeft.roundToInt()}/${marginTop.roundToInt()}pt",
+                state = PdfTileState.SELECTED
+            )
+        }
+
+        "pdf_resize" -> thumbnails.mapIndexed { idx, bmp ->
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = "→ $paperSize",
+                state = PdfTileState.SELECTED
+            )
+        }
+
+        "pdf_bates" -> thumbnails.mapIndexed { idx, bmp ->
+            val code = PdfExtendedEngine.formatBatesNumber(batesPrefix, batesStart + idx, batesDigits, batesSuffix)
+            val isTop = stampCorner.startsWith("Top")
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = code,
+                state = PdfTileState.SELECTED,
+                headerPreview = if (isTop) code else null,
+                footerPreview = if (!isTop) code else null
+            )
+        }
+
+        "pdf_add_date" -> thumbnails.mapIndexed { idx, bmp ->
+            val isTop = stampCorner.startsWith("Top")
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = dateText,
+                state = PdfTileState.SELECTED,
+                headerPreview = if (isTop) dateText else null,
+                footerPreview = if (!isTop) dateText else null
+            )
+        }
+
+        "pdf_header_footer" -> thumbnails.mapIndexed { idx, bmp ->
+            val pNum = idx + 1
+            fun expand(s: String) = s.replace("{page}", "$pNum").replace("{total}", "$total").replace("{filename}", docFileName.take(14)).replace("{date}", dateText)
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page $pNum",
+                badgeText = "Header / Footer",
+                state = PdfTileState.SELECTED,
+                headerPreview = hfHeader.takeIf { it.isNotBlank() }?.let(::expand),
+                footerPreview = hfFooter.takeIf { it.isNotBlank() }?.let(::expand)
+            )
+        }
+
+        "pdf_annotate" -> thumbnails.mapIndexed { idx, bmp ->
+            val isTarget = idx == activePageIdx.coerceIn(0, total - 1)
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = if (isTarget) annotKind else "Tap to target",
+                state = if (isTarget) PdfTileState.SELECTED else PdfTileState.NEUTRAL,
+                overlayKind = if (isTarget) annotKind.lowercase() else null,
+                overlayRect = if (isTarget) RectF(regLeft, regTop, (regLeft + regW).coerceAtMost(1f), (regTop + regH).coerceAtMost(1f)) else null
+            )
+        }
+
+        "pdf_redact" -> thumbnails.mapIndexed { idx, bmp ->
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = if (redactUseBox) "Redacted Box" else "Flatten Safe",
+                state = PdfTileState.ACCENT,
+                overlayKind = if (redactUseBox) "redact" else null,
+                overlayRect = if (redactUseBox) RectF(regLeft, regTop, (regLeft + regW).coerceAtMost(1f), (regTop + regH).coerceAtMost(1f)) else null
+            )
+        }
+
+        "pdf_word_counter" -> thumbnails.mapIndexed { idx, bmp ->
+            val words = wordReport?.perPageWords?.getOrNull(idx)?.second
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = words?.let { "$it words" } ?: "Text",
+                state = PdfTileState.NEUTRAL
+            )
+        }
+
+        "pdf_page_dimensions", "pdf_page_counter" -> thumbnails.mapIndexed { idx, bmp ->
+            val dim = structReport?.pageDimensions?.getOrNull(idx)
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = dim?.let { "${it.paperName} · ${it.orientation.take(4)}" },
+                state = PdfTileState.NEUTRAL
+            )
+        }
+
+        "pdf_size_analyzer" -> thumbnails.mapIndexed { idx, bmp ->
+            val sz = sizeReport?.perPageBytes?.getOrNull(idx)?.second
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = sz?.let { FileExportHelper.formatBytes(it) },
+                state = PdfTileState.NEUTRAL
+            )
+        }
+
+        else -> thumbnails.mapIndexed { idx, bmp ->
+            PdfPreviewTile(
+                bitmap = bmp,
+                title = "Page ${idx + 1}",
+                badgeText = null,
+                state = PdfTileState.NEUTRAL
+            )
+        }
+    }
+}
+
+@Composable
+private fun PdfVisualPreviewStrip(
+    mode: String,
+    tiles: List<PdfPreviewTile>,
+    isLoading: Boolean,
+    onTapTile: (Int) -> Unit
+) {
+    val heading = when (mode) {
+        "pdf_odd_even" -> "Live Page Selection Preview"
+        "pdf_reverse" -> "Reversed Output Order Preview"
+        "pdf_reorder" -> "Reordered Output Preview"
+        "pdf_interleave" -> "Interleaved Scan Sequence"
+        "pdf_nup" -> "N-up Sheet Assignment Preview"
+        "pdf_booklet" -> "Booklet Spread Imposition"
+        "pdf_crop" -> "Live Crop Margin Preview"
+        "pdf_bates" -> "Bates Stamp Preview"
+        "pdf_add_date" -> "Date Stamp Preview"
+        "pdf_header_footer" -> "Header & Footer Preview"
+        "pdf_annotate" -> "Live Annotation Preview"
+        "pdf_redact" -> "Live Redaction Preview"
+        else -> "PDF Page Previews (${tiles.size})"
+    }
+    val subtitle = when (mode) {
+        "pdf_odd_even" -> "Highlighted pages are selected; dimmed pages will be removed. Tap any page to zoom."
+        "pdf_annotate" -> "Tap any page to target & inspect full-screen."
+        else -> "Tap any page to inspect full-screen with pinch zoom."
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
+            Text(heading, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        SkeletonHandoffContainer(
+            isLoading = isLoading,
+            skeletonHeight = 205.dp,
+            cornerRadius = 18.dp
+        ) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(tiles) { idx, tile ->
+                    PdfPreviewTileCard(tile = tile, onClick = { onTapTile(idx) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfPreviewTileCard(
+    tile: PdfPreviewTile,
+    onClick: () -> Unit
+) {
+    val borderColor = when (tile.state) {
+        PdfTileState.SELECTED -> MaterialTheme.colorScheme.primary
+        PdfTileState.REMOVED -> MaterialTheme.colorScheme.error
+        PdfTileState.ACCENT -> MaterialTheme.colorScheme.tertiary
+        PdfTileState.NEUTRAL -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val badgeBg = when (tile.state) {
+        PdfTileState.SELECTED -> MaterialTheme.colorScheme.primaryContainer
+        PdfTileState.REMOVED -> MaterialTheme.colorScheme.errorContainer
+        PdfTileState.ACCENT -> MaterialTheme.colorScheme.tertiaryContainer
+        PdfTileState.NEUTRAL -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val badgeFg = when (tile.state) {
+        PdfTileState.SELECTED -> MaterialTheme.colorScheme.onPrimaryContainer
+        PdfTileState.REMOVED -> MaterialTheme.colorScheme.onErrorContainer
+        PdfTileState.ACCENT -> MaterialTheme.colorScheme.onTertiaryContainer
+        PdfTileState.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(if (tile.state == PdfTileState.NEUTRAL) 1.dp else 2.dp, borderColor),
+        modifier = Modifier
+            .width(136.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(152.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = tile.bitmap.asImageBitmap(),
+                    contentDescription = tile.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(if (tile.state == PdfTileState.REMOVED) 0.36f else 1f)
+                )
+
+                // Live visual overlay (crop trim / highlight / underline / comment / redact box)
+                if (tile.overlayKind != null && tile.overlayRect != null) {
+                    val r = tile.overlayRect
+                    ComposeCanvas(modifier = Modifier.fillMaxSize()) {
+                        val leftPx = r.left * size.width
+                        val topPx = r.top * size.height
+                        val rightPx = r.right * size.width
+                        val bottomPx = r.bottom * size.height
+                        when (tile.overlayKind) {
+                            "crop" -> {
+                                val dim = Color(0x66EF4444)
+                                drawRect(dim, Offset.Zero, Size(size.width, topPx))
+                                drawRect(dim, Offset(0f, bottomPx), Size(size.width, (size.height - bottomPx).coerceAtLeast(0f)))
+                                drawRect(dim, Offset(0f, topPx), Size(leftPx, (bottomPx - topPx).coerceAtLeast(0f)))
+                                drawRect(dim, Offset(rightPx, topPx), Size((size.width - rightPx).coerceAtLeast(0f), (bottomPx - topPx).coerceAtLeast(0f)))
+                            }
+                            "highlight" -> drawRect(Color(0x99FDE047), Offset(leftPx, topPx), Size((rightPx - leftPx).coerceAtLeast(6f), (bottomPx - topPx).coerceAtLeast(6f)))
+                            "underline" -> drawLine(Color(0xFFDC2626), Offset(leftPx, bottomPx), Offset(rightPx, bottomPx), strokeWidth = 5f)
+                            "comment" -> drawRect(Color(0xCCF59E0B), Offset(leftPx, topPx), Size((rightPx - leftPx).coerceAtLeast(10f), (bottomPx - topPx).coerceAtLeast(10f)))
+                            "redact" -> drawRect(Color.Black, Offset(leftPx, topPx), Size((rightPx - leftPx).coerceAtLeast(8f), (bottomPx - topPx).coerceAtLeast(8f)))
+                        }
+                    }
+                }
+
+                // Header / Footer / Bates / Date live stamp strip preview
+                tile.headerPreview?.let { hdr ->
+                    Surface(
+                        color = Color(0xD91E293B),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.align(Alignment.TopCenter).padding(4.dp)
+                    ) {
+                        Text(
+                            hdr,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                tile.footerPreview?.let { ftr ->
+                    Surface(
+                        color = Color(0xD91E293B),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(4.dp)
+                    ) {
+                        Text(
+                            ftr,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+
+                // Red Removed banner across dimmed pages
+                if (tile.state == PdfTileState.REMOVED) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.align(Alignment.Center)
+                    ) {
+                        Text(
+                            "REMOVED",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onError,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                // Subtle zoom icon indicator
+                Surface(
+                    color = Color.Black.copy(alpha = 0.48f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.ZoomIn,
+                        contentDescription = "Inspect",
+                        tint = Color.White,
+                        modifier = Modifier.padding(3.dp).size(13.dp)
+                    )
+                }
+            }
+
+            Text(
+                tile.title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            tile.badgeText?.let { badge ->
+                Surface(shape = RoundedCornerShape(999.dp), color = badgeBg) {
+                    Text(
+                        badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeFg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfExtendedFullScreenDialog(
+    tiles: List<PdfPreviewTile>,
+    currentIndex: Int,
+    onNavigate: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tile = tiles.getOrNull(currentIndex) ?: return
+    var zoom by remember(currentIndex) { mutableFloatStateOf(1f) }
+    var pan by remember(currentIndex) { mutableStateOf(Offset.Zero) }
+    val transformState = rememberTransformableState { z, offsetChange, _ ->
+        zoom = (zoom * z).coerceIn(1f, 5f)
+        pan = if (zoom <= 1.02f) Offset.Zero else pan + offsetChange
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = Color(0xF50B0E14)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().statusBarsPadding().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "${tile.title} (${currentIndex + 1} / ${tiles.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White
+                        )
+                        tile.badgeText?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = Color(0xFF93C5FD))
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF141923))
+                        .transformable(transformState),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = tile.bitmap.asImageBitmap(),
+                        contentDescription = tile.title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = zoom; scaleY = zoom
+                                translationX = pan.x; translationY = pan.y
+                            }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(enabled = currentIndex > 0, onClick = { onNavigate(currentIndex - 1) }) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous", tint = Color.White)
+                    }
+                    Text("Pinch to zoom (${"%.1f".format(zoom)}×)", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
+                    IconButton(enabled = currentIndex < tiles.lastIndex, onClick = { onNavigate(currentIndex + 1) }) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next", tint = Color.White)
+                    }
                 }
             }
         }

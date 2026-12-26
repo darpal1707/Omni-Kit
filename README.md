@@ -4,11 +4,11 @@ A 100% local, privacy-first native Android utility suite inspired by `jellykit.s
 
 ## Download Latest Release
 
-[![Download OmniKit APK](https://img.shields.io/badge/Download_APK-v1.1.2_(8.5_MB)-673AB7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
+[![Download OmniKit APK](https://img.shields.io/badge/Download_APK-v1.1.3_(8.5_MB)-673AB7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
 [![All Releases](https://img.shields.io/badge/GitHub-Releases-D81B60?style=for-the-badge&logo=github&logoColor=white)](https://github.com/darpal1707/Omni-Kit/releases/latest)
 
-- **Direct APK Download (Android 8.0+ / API 26+)**: [`OmniKit.apk` (v1.1.2 · 8.5 MB)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
-- **Release Notes**: [View Latest Release (`v1.1.2`) on GitHub](https://github.com/darpal1707/Omni-Kit/releases/latest)
+- **Direct APK Download (Android 8.0+ / API 26+)**: [`OmniKit.apk` (v1.1.3 · 8.5 MB)](https://github.com/darpal1707/Omni-Kit/raw/main/releases/OmniKit.apk)
+- **Release Notes**: [View Latest Release (`v1.1.3`) on GitHub](https://github.com/darpal1707/Omni-Kit/releases/latest)
 
 ---
 

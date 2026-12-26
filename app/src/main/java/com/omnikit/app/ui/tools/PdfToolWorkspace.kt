@@ -124,7 +124,11 @@ fun PdfToolWorkspace(
         return
     }
     if (tool.mode in PDF_EXTENDED_MODES) {
-        PdfExtendedWorkspace(tool = tool, droppedPayload = droppedPayload)
+        PdfExtendedWorkspace(
+            tool = tool,
+            droppedPayload = droppedPayload,
+            previewThumbnailsOverride = previewThumbnailsOverride
+        )
         return
     }
     val context = LocalContext.current
@@ -187,12 +191,33 @@ fun PdfToolWorkspace(
         val first = selectedPdfs.firstOrNull() ?: return@LaunchedEffect
         busy = true
         withContext(Dispatchers.IO) {
-            PdfEngine.inspectPdf(context, first).onSuccess { info ->
-                summary = info
-                pageRange = if (info.pageCount > 1) "1-${info.pageCount}" else "1"
+            if (activeAction == "merge" && selectedPdfs.size > 1) {
+                var totalMergedPages = 0
+                val mergedThumbs = mutableListOf<Bitmap>()
+                selectedPdfs.forEach { uri ->
+                    PdfEngine.inspectPdf(context, uri).onSuccess { totalMergedPages += it.pageCount }
+                    val remaining = (60 - mergedThumbs.size).coerceAtLeast(0)
+                    if (remaining > 0) {
+                        PdfEngine.renderPageThumbnails(context, uri, maxPages = remaining, thumbWidth = 320)
+                            .onSuccess { mergedThumbs.addAll(it) }
+                    }
+                }
+                summary = PdfSummary(
+                    pageCount = totalMergedPages.coerceAtLeast(mergedThumbs.size),
+                    title = "${selectedPdfs.size} PDFs ready to merge",
+                    author = "OmniKit",
+                    isEncrypted = false
+                )
+                thumbnails = mergedThumbs
+                pageRange = if (totalMergedPages > 1) "1-$totalMergedPages" else "1"
+            } else {
+                PdfEngine.inspectPdf(context, first).onSuccess { info ->
+                    summary = info
+                    pageRange = if (info.pageCount > 1) "1-${info.pageCount}" else "1"
+                }
+                PdfEngine.renderPageThumbnails(context, first, maxPages = 60, thumbWidth = 360)
+                    .onSuccess { thumbnails = it }
             }
-            PdfEngine.renderPageThumbnails(context, first, maxPages = 60, thumbWidth = 360)
-                .onSuccess { thumbnails = it }
         }
         busy = false
     }

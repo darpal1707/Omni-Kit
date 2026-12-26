@@ -26,9 +26,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.RotateLeft
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Flip
-import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -130,6 +131,8 @@ fun ImageToolWorkspace(
     var cropRatio by remember { mutableStateOf("Original") }
     var targetW by remember { mutableStateOf(socialPresetDim?.first?.toString() ?: "") }
     var targetH by remember { mutableStateOf(socialPresetDim?.second?.toString() ?: "") }
+    var resizeDirty by remember { mutableStateOf(socialPresetDim != null) }
+    val isResizeTool = tool.mode in setOf("editor", "batch", "resize", "batch_resize") || socialPresetDim != null
     var watermark by remember { mutableStateOf(if (tool.mode == "watermark") "OmniKit" else "") }
     var screenshotPad by remember { mutableIntStateOf(if (tool.mode == "screenshot") 72 else 0) }
     var removeBgTol by remember { mutableIntStateOf(if (tool.mode == "remove_bg") 32 else 0) }
@@ -149,10 +152,14 @@ fun ImageToolWorkspace(
     LaunchedEffect(sourceUri) {
         val u = sourceUri ?: return@LaunchedEffect
         busy = true
+        rotation = 0f
+        flipH = false
+        flipV = false
+        resizeDirty = socialPresetDim != null
         withContext(Dispatchers.IO) {
             ImageEngine.decodeSampledBitmap(context, u).onSuccess { bmp ->
                 originalBitmap = bmp
-                if (socialPresetDim == null && targetW.isEmpty()) {
+                if (socialPresetDim == null) {
                     targetW = bmp.width.toString()
                     targetH = bmp.height.toString()
                 }
@@ -166,10 +173,11 @@ fun ImageToolWorkspace(
     // Live reactive re-render whenever parameters change
     LaunchedEffect(
         originalBitmap, brightness, contrast, saturation, filterPreset, rotation,
-        flipH, flipV, cropRatio, targetW, targetH, watermark, screenshotPad,
+        flipH, flipV, cropRatio, targetW, targetH, resizeDirty, watermark, screenshotPad,
         removeBgTol, circularAvatar, format, quality
     ) {
         val src = originalBitmap ?: return@LaunchedEffect
+        val applyResize = isResizeTool && resizeDirty
         val params = ImageEditParams(
             brightness = brightness,
             contrast = contrast,
@@ -179,8 +187,8 @@ fun ImageToolWorkspace(
             flipH = flipH,
             flipV = flipV,
             watermarkText = watermark,
-            targetWidth = targetW.toIntOrNull()?.coerceIn(32, 4096),
-            targetHeight = targetH.toIntOrNull()?.coerceIn(32, 4096),
+            targetWidth = if (applyResize) targetW.toIntOrNull()?.coerceIn(32, 4096) else null,
+            targetHeight = if (applyResize) targetH.toIntOrNull()?.coerceIn(32, 4096) else null,
             cropRatio = cropRatio,
             screenshotPadding = screenshotPad,
             removeSolidBgTolerance = removeBgTol,
@@ -333,24 +341,44 @@ fun ImageToolWorkspace(
                                 }
                             }
                             if (showRotateFlip) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ElasticPill(
-                                        label = "Rotate +90°",
-                                        icon = Icons.Rounded.RotateRight,
-                                        selected = rotation != 0f,
-                                        onClick = { rotation = (rotation + 90f) % 360f }
-                                    )
-                                    ElasticPill(
-                                        label = "Flip H",
-                                        icon = Icons.Rounded.Flip,
-                                        selected = flipH,
-                                        onClick = { flipH = !flipH }
-                                    )
-                                    ElasticPill(
-                                        label = "Flip V",
-                                        selected = flipV,
-                                        onClick = { flipV = !flipV }
-                                    )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    item {
+                                        ElasticPill(
+                                            label = "Rotate -90°",
+                                            icon = Icons.AutoMirrored.Rounded.RotateLeft,
+                                            selected = rotation != 0f,
+                                            onClick = {
+                                                rotation = (rotation + 270f) % 360f
+                                                val prevW = targetW; targetW = targetH; targetH = prevW
+                                            }
+                                        )
+                                    }
+                                    item {
+                                        ElasticPill(
+                                            label = if (rotation != 0f) "Rotate +90° (${rotation.roundToInt()}°)" else "Rotate +90°",
+                                            icon = Icons.AutoMirrored.Rounded.RotateRight,
+                                            selected = rotation != 0f,
+                                            onClick = {
+                                                rotation = (rotation + 90f) % 360f
+                                                val prevW = targetW; targetW = targetH; targetH = prevW
+                                            }
+                                        )
+                                    }
+                                    item {
+                                        ElasticPill(
+                                            label = "Flip H",
+                                            icon = Icons.Rounded.Flip,
+                                            selected = flipH,
+                                            onClick = { flipH = !flipH }
+                                        )
+                                    }
+                                    item {
+                                        ElasticPill(
+                                            label = "Flip V",
+                                            selected = flipV,
+                                            onClick = { flipV = !flipV }
+                                        )
+                                    }
                                 }
                             }
                             if (showCrop) {
@@ -397,14 +425,14 @@ fun ImageToolWorkspace(
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     OutlinedTextField(
                                         value = targetW,
-                                        onValueChange = { targetW = it.filter(Char::isDigit) },
+                                        onValueChange = { targetW = it.filter(Char::isDigit); resizeDirty = true },
                                         label = { Text("Width (px)") },
                                         modifier = Modifier.weight(1f),
                                         singleLine = true
                                     )
                                     OutlinedTextField(
                                         value = targetH,
-                                        onValueChange = { targetH = it.filter(Char::isDigit) },
+                                        onValueChange = { targetH = it.filter(Char::isDigit); resizeDirty = true },
                                         label = { Text("Height (px)") },
                                         modifier = Modifier.weight(1f),
                                         singleLine = true
@@ -546,6 +574,7 @@ fun ImageToolWorkspace(
                                     batchUris.mapIndexedNotNull { idx, u ->
                                         exportProgress = 0.25f + 0.65f * ((idx + 1f) / batchUris.size)
                                         ImageEngine.decodeSampledBitmap(context, u).getOrNull()?.let { b ->
+                                            val applyResize = isResizeTool && resizeDirty
                                             val edited = ImageEngine.applyEdits(
                                                 b,
                                                 ImageEditParams(
@@ -553,8 +582,8 @@ fun ImageToolWorkspace(
                                                     filterPreset = filterPreset, rotationDeg = rotation,
                                                     flipH = flipH, flipV = flipV,
                                                     watermarkText = watermark,
-                                                    targetWidth = targetW.toIntOrNull()?.coerceIn(32, 4096),
-                                                    targetHeight = targetH.toIntOrNull()?.coerceIn(32, 4096),
+                                                    targetWidth = if (applyResize) targetW.toIntOrNull()?.coerceIn(32, 4096) else null,
+                                                    targetHeight = if (applyResize) targetH.toIntOrNull()?.coerceIn(32, 4096) else null,
                                                     cropRatio = cropRatio,
                                                     screenshotPadding = screenshotPad,
                                                     removeSolidBgTolerance = removeBgTol,
